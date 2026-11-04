@@ -1,69 +1,28 @@
-import Image from "next/image";
-import styles from "./page.module.css";
+import { client } from "@/sanity/client";
+import Home from "@/components/Home/Home";
 
-export default function Home() {
-  return (
-    <div className={styles.page}>
-      <main className={styles.main}>
-        <Image
-          className={styles.logo}
-          src="/next.svg"
-          alt="Next.js logo"
-          width={100}
-          height={20}
-          priority
-        />
-        <div className={styles.intro}>
-          <h1>
-            To get started, edit the{" "}
-            <code className={styles.code}>page.js</code> file.
-          </h1>
-          <p>
-            Looking for a starting point or more instructions? Head over to{" "}
-            <a
-              href="https://vercel.com/templates?framework=next.js&utm_source=create-next-app&utm_medium=appdir-template-tw&utm_campaign=create-next-app"
-              target="_blank"
-              rel="noopener noreferrer"
-            >
-              Templates
-            </a>{" "}
-            or the{" "}
-            <a
-              href="https://nextjs.org/learn?utm_source=create-next-app&utm_medium=appdir-template-tw&utm_campaign=create-next-app"
-              target="_blank"
-              rel="noopener noreferrer"
-            >
-              Learning
-            </a>{" "}
-            center.
-          </p>
-        </div>
-        <div className={styles.ctas}>
-          <a
-            className={styles.primary}
-            href="https://vercel.com/new?utm_source=create-next-app&utm_medium=appdir-template&utm_campaign=create-next-app"
-            target="_blank"
-            rel="noopener noreferrer"
-          >
-            <Image
-              className={styles.logo}
-              src="/vercel.svg"
-              alt="Vercel logomark"
-              width={16}
-              height={14}
-            />
-            Deploy Now
-          </a>
-          <a
-            className={styles.secondary}
-            href="https://nextjs.org/docs?utm_source=create-next-app&utm_medium=appdir-template&utm_campaign=create-next-app"
-            target="_blank"
-            rel="noopener noreferrer"
-          >
-            Documentation
-          </a>
-        </div>
-      </main>
-    </div>
-  );
+const QUERY = `*[_type == "release"] | order(catalog desc) {
+  title,
+  artist,
+  catalog,
+  releaseDate,
+  bandcampUrl,
+  "slug": slug.current,
+  "cover": coverFront.asset->url,
+  "back": coverBack.asset->url,
+  tracks
+}`;
+
+export default async function Page() {
+  "use cache";
+  const docs = await client.fetch(QUERY);
+  const releases = docs.map((r) => ({
+    ...r,
+    coverSmall: `${r.cover}?w=400&h=400&fit=crop&auto=format`,
+    backSmall: r.back ? `${r.back}?w=400&h=400&fit=crop&auto=format` : null,
+    coverCard: `${r.cover}?w=900&h=900&fit=crop&auto=format`,
+    backCard: r.back ? `${r.back}?w=900&h=900&fit=crop&auto=format` : null,
+  }));
+
+  return <Home releases={releases} />;
 }

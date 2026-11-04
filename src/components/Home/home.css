@@ -1,0 +1,161 @@
+.home-main {
+  height: 100svh;
+  overflow: hidden;
+}
+
+.hero {
+  position: relative;
+  height: 100svh;
+}
+
+/* la vista card: overlay a tutto viewport, raggiungibile solo dallo switch */
+.cards-scene {
+  position: absolute;
+  inset: 0;
+  display: block;
+  overflow: hidden;
+  opacity: 0;
+  pointer-events: none;
+  transition: opacity 0.45s cubic-bezier(0.2, 0.7, 0.2, 1);
+}
+
+.cards-scene.is-visible {
+  opacity: 1;
+  pointer-events: auto;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .cards-scene {
+    transition: none;
+  }
+}
+
+.mark-cluster {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  display: block;
+  opacity: 1;
+  transition: opacity 0.45s cubic-bezier(0.2, 0.7, 0.2, 1);
+}
+
+.mark-cluster.is-hidden {
+  opacity: 0;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .mark-cluster {
+    transition: none;
+  }
+}
+
+.hero-info {
+  position: absolute;
+  left: 20px;
+  bottom: 86px;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  opacity: 0;
+  transform: translateY(6px);
+  transition: opacity 0.28s ease, transform 0.28s ease;
+  pointer-events: none;
+}
+
+.hero-info.is-visible {
+  opacity: 1;
+  transform: translateY(0);
+}
+
+.hero-info-catalog {
+  font-size: 12px;
+  color: var(--ink-dim);
+  font-variant-numeric: tabular-nums;
+}
+
+.hero-info-title {
+  font-size: clamp(18px, 2.6vw, 30px);
+  font-weight: 500;
+  letter-spacing: -0.035em;
+  max-width: 60vw;
+}
+
+/* switch tra le due viste del marchio */
+.view-switch {
+  position: absolute;
+  left: 50%;
+  bottom: 28px;
+  transform: translateX(-50%);
+  display: flex;
+  align-items: stretch;
+  border: 1px solid var(--hairline);
+  border-radius: 999px;
+  background: var(--glass);
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.12);
+  padding: 3px;
+  z-index: 5;
+}
+
+.view-switch button {
+  position: relative;
+  z-index: 1;
+  width: 44px;
+  height: 30px;
+  display: grid;
+  place-items: center;
+  font-size: 14px;
+  letter-spacing: -0.02em;
+  line-height: 1;
+  color: var(--ink-dim);
+  transition: color 0.2s ease;
+  border-radius: 999px;
+}
+
+.view-switch button[aria-pressed="true"] {
+  color: var(--bg);
+}
+
+.view-thumb {
+  position: absolute;
+  top: 3px;
+  bottom: 3px;
+  left: 3px;
+  width: 44px;
+  border-radius: 999px;
+  background: var(--ink);
+  transform: translateX(calc(var(--seg, 0) * 44px));
+  transition: transform 0.22s cubic-bezier(0.2, 0.7, 0.2, 1);
+}
+
+
+@media (prefers-reduced-motion: reduce) {
+  .view-thumb {
+    transition: none;
+  }
+}
+
+.hero-tagline {
+  position: absolute;
+  right: 20px;
+  bottom: 86px;
+  font-size: 12px;
+  color: var(--ink-dim);
+  max-width: 220px;
+  text-align: right;
+  text-wrap: balance;
+}
+
+@media (max-width: 900px) {
+  .hero-info {
+    bottom: auto;
+    top: 64px;
+    left: 20px;
+  }
+
+  .hero-tagline {
+    right: 20px;
+    bottom: 24px;
+    max-width: 180px;
+  }
+}
