@@ -1,3 +1,6 @@
+import { event } from "./event";
+import { loopMedia } from "./loopMedia";
+
 export const release = {
   name: "release",
   title: "Release",
@@ -20,6 +23,24 @@ export const release = {
       validation: (r) => r.required(),
     },
     { name: "releaseDate", title: "Data di uscita", type: "date" },
+    {
+      name: "format",
+      title: "Formato",
+      type: "string",
+      description: 'Come esce davvero: es. 12" vinyl, 2x CD, Digital EP.',
+      options: {
+        list: [
+          { title: "Digital EP", value: "Digital EP" },
+          { title: "Digital album", value: "Digital album" },
+          { title: '12" vinyl', value: '12" vinyl' },
+          { title: '2x 12" vinyl', value: '2x 12" vinyl' },
+          { title: '7" vinyl', value: '7" vinyl' },
+          { title: "CD", value: "CD" },
+          { title: "2x CD", value: "2x CD" },
+          { title: "Cassette", value: "Cassette" },
+        ],
+      },
+    },
     { name: "bandcampUrl", title: "Link Bandcamp", type: "url" },
     { name: "about", title: "About", type: "text", rows: 10 },
     { name: "credits", title: "Crediti", type: "text", rows: 6 },
@@ -54,6 +75,27 @@ export const release = {
       of: [{ type: "image" }],
       description: "Visibili solo dentro la pagina del disco.",
     },
+    {
+      name: "clips",
+      title: "Video (curva infinita)",
+      type: "array",
+      of: [
+        {
+          type: "file",
+          options: { accept: "video/*" },
+          fields: [
+            {
+              name: "poster",
+              title: "Fermo immagine",
+              type: "image",
+              description: "Si vede finché il video non è pronto. Consigliato.",
+            },
+          ],
+        },
+      ],
+      description:
+        "Compaiono nella curva infinita in home, in sequenza accanto alla cover di questo disco. Muti, in loop: tienili corti e leggeri (mp4 o webm, lato lungo 800px).",
+    },
   ],
   orderings: [
     {
@@ -70,4 +112,4 @@ export const release = {
   },
 };
 
-export const schemaTypes = [release];
+export const schemaTypes = [release, event, loopMedia];

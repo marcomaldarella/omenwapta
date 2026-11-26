@@ -1,0 +1,245 @@
+/* Archivio eventi: testata centrata come la release, poi righe per anno
+   e una griglia di locandine a slot. */
+
+.events {
+  --col: repeat(12, minmax(0, 1fr));
+  --gut: 12px;
+  --pad: 20px;
+  min-height: 100svh;
+  padding: 0 var(--pad) 18vh;
+}
+
+.ev-head {
+  padding-top: 92px;
+  padding-bottom: 14px;
+  border-bottom: 1px solid var(--hairline);
+  text-align: center;
+}
+
+.ev-slug {
+  display: flex;
+  justify-content: center;
+  align-items: center;
+  gap: 14px;
+  font-size: 11px;
+  color: var(--ink-dim);
+  font-variant-numeric: tabular-nums;
+}
+
+.ev-tag {
+  display: inline-block;
+  padding: 0.25em 0.42em;
+  background: var(--ink);
+  color: var(--bg);
+  font-size: 10px;
+  font-weight: 300;
+  line-height: 1;
+  letter-spacing: -0.01em;
+}
+
+.ev-title {
+  margin: 2px auto 0;
+  font-family: var(--font-display);
+  text-transform: uppercase;
+  width: calc(100% / var(--display-stretch));
+  font-size: clamp(26px, 5.4vw, 72px);
+  font-weight: 900;
+  letter-spacing: -0.045em;
+  line-height: 0.96;
+  transform: scaleX(var(--display-stretch));
+  transform-origin: 50% 50%;
+}
+
+.ev-sub {
+  margin-top: 3px;
+  font-size: clamp(11px, 1vw, 13px);
+  font-weight: 500;
+  letter-spacing: -0.03em;
+  color: var(--ink-dim);
+}
+
+/* ---------- righe ---------- */
+
+.ev-group {
+  margin-top: 9vh;
+  display: grid;
+  grid-template-columns: var(--col);
+  gap: var(--gut);
+}
+
+.ev-rubric {
+  grid-column: 1 / 3;
+  padding-top: 11px;
+  font-size: 10px;
+  font-weight: 400;
+  color: var(--ink-dim);
+  font-variant-numeric: tabular-nums;
+}
+
+.ev-list {
+  grid-column: 3 / 13;
+  list-style: none;
+  border-top: 1px solid var(--hairline);
+}
+
+.ev-row,
+.ev-row > a {
+  display: grid;
+  grid-template-columns: 4.5rem minmax(0, 1fr) minmax(0, 1fr) minmax(0, 0.8fr);
+  align-items: baseline;
+  gap: 16px;
+  padding: 11px 0;
+  font-size: 13px;
+  letter-spacing: -0.02em;
+}
+
+.ev-row {
+  border-bottom: 1px solid var(--hairline);
+}
+
+.ev-row > a {
+  padding: 0;
+  grid-column: 1 / -1;
+  transition: opacity 0.2s ease;
+}
+
+.ev-row > a:hover {
+  opacity: 0.62;
+}
+
+.ev-date {
+  color: var(--ink-dim);
+  font-size: 11px;
+  font-variant-numeric: tabular-nums;
+}
+
+.ev-name {
+  font-weight: 500;
+}
+
+.ev-lineup,
+.ev-place {
+  color: var(--ink-dim);
+  font-size: 11px;
+}
+
+.ev-place {
+  text-align: right;
+}
+
+/* la prossima serata si stacca: nome più grande */
+.ev-row.is-next .ev-name {
+  font-size: clamp(14px, 1.5vw, 19px);
+  letter-spacing: -0.03em;
+}
+
+.ev-row.is-empty {
+  color: var(--ink-dim);
+}
+
+/* ---------- locandine ---------- */
+
+/* le locandine hanno rapporti diversi: si allineano in alto, non stirate */
+.ev-posters {
+  margin-top: 14vh;
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  align-items: start;
+  gap: var(--gut);
+}
+
+/* la locandina si vede intera, col suo rapporto: niente ritaglio */
+.ev-poster-frame {
+  position: relative;
+}
+
+.ev-poster-frame img {
+  width: 100%;
+  height: auto;
+  display: block;
+}
+
+/* lo slot vuoto non ha un'immagine che gli dia altezza: gliela diamo noi */
+.ev-poster-frame.is-empty {
+  aspect-ratio: 4 / 5;
+  border: 1px solid var(--hairline);
+}
+
+.ev-poster-frame.is-empty {
+  display: grid;
+  place-items: center;
+  background-image: repeating-linear-gradient(
+    -45deg,
+    rgba(232, 228, 221, 0.05) 0 1px,
+    transparent 1px 9px
+  );
+}
+
+.ev-poster-frame.is-empty span {
+  font-size: 10px;
+  color: var(--ink-dim);
+}
+
+.ev-poster figcaption {
+  margin-top: 8px;
+  font-size: 10px;
+  color: var(--ink-dim);
+}
+
+/* ---------- locandine come piani WebGL (curtains.js) ---------- */
+
+/* il canvas dei piani: viewport intero, sopra al contenuto di main e sotto
+   l'header. position:fixed lo tira fuori dalla griglia delle locandine. */
+.ev-gl {
+  position: fixed;
+  inset: 0;
+  z-index: 2;
+  pointer-events: none;
+}
+
+.ev-gl canvas {
+  display: block;
+}
+
+/* la <img> si spegne SOLO quando il piano l'ha davvero sostituita. Fino a
+   quel momento — niente WebGL, libreria che non arriva, texture rifiutata,
+   reduced motion — e' lei che si vede. Resta nel flusso perche' e' lei a
+   dare l'altezza al frame, che e' anche la misura del piano. */
+.ev-poster-frame.is-gl img {
+  opacity: 0;
+}
+
+/* cintura: anche se la classe arrivasse, con reduced motion la locandina si vede */
+@media (prefers-reduced-motion: reduce) {
+  .ev-poster-frame.is-gl img {
+    opacity: 1;
+  }
+}
+
+@media (max-width: 900px) {
+  .ev-group {
+    display: block;
+  }
+
+  .ev-rubric {
+    padding-top: 0;
+    padding-bottom: 8px;
+  }
+
+  .ev-row,
+  .ev-row > a {
+    grid-template-columns: 3.6rem minmax(0, 1fr);
+    gap: 4px 12px;
+  }
+
+  .ev-lineup,
+  .ev-place {
+    grid-column: 2;
+    text-align: left;
+  }
+
+  .ev-posters {
+    margin-top: 8vh;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+}
