@@ -1,4 +1,5 @@
 import "./globals.css";
+import Cursor from "@/components/Cursor/Cursor";
 
 export const metadata = {
   metadataBase: new URL("https://omenwapta.com"),
@@ -20,7 +21,11 @@ export const metadata = {
 export default function RootLayout({ children }) {
   return (
     <html lang="en">
-      <body>{children}</body>
+      <body>
+        {/* mirino a pallini, solo pointer fine: su touch non monta nulla */}
+        <Cursor />
+        {children}
+      </body>
     </html>
   );
 }

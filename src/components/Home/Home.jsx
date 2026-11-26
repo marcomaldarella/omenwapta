@@ -1,73 +1,217 @@
 "use client";
 
-import { useState, useCallback } from "react";
-import Background from "@/components/Background/Background";
+import { useState, useCallback, useRef, useEffect } from "react";
+import { useRouter } from "next/navigation";
+import Background, { CONFIG } from "@/components/Background/Background";
+import MarkSolid from "@/components/MarkSolid/MarkSolid";
 import MarkCluster from "@/components/MarkCluster/MarkCluster";
-import ReleaseSlider from "@/components/ReleaseSlider/ReleaseSlider";
+import ReleaseTerrain from "@/components/ReleaseTerrain/ReleaseTerrain";
+import { useLookDrift } from "@/lib/useLookDrift";
 import "./home.css";
 
 const SCENES = ["logo", "orbit", "cards"];
+const TAGLINE =
+  "Electronic music label and multidisciplinary platform, Delft, The Netherlands";
 
-export default function Home({ releases }) {
+export default function Home({ releases, extraMedia = [] }) {
   const [hovered, setHovered] = useState(null);
   const [scene, setScene] = useState("logo");
+  // true per la durata della corsa del tasto: pilota lo squash del fluido
+  const [moving, setMoving] = useState(false);
+  const moveTimer = useRef(null);
   const onHover = useCallback((release) => setHovered(release), []);
+
+  // la deriva dei look: CONFIG e' lo stesso oggetto che l'engine tiene, il
+  // morph scrive li' dentro e refreshLook lo raccoglie; markApi porta la
+  // stessa deriva nella materia del monolite
+  const bgEngineRef = useRef(null);
+  const markApi = useRef(null);
+  const bgElRef = useRef(null);
+  // deriva e rotella agiscono solo nella scena di apertura: in ∞ la rotella
+  // resta allo scroll di MarkCluster (il path della curva)
+  const enabledRef = useRef(true);
+  useEffect(() => {
+    enabledRef.current = scene === "logo";
+  }, [scene]);
+  const markWrapRef = useRef(null);
+  const driftApi = useLookDrift({
+    cfg: CONFIG,
+    engineRef: bgEngineRef,
+    markApiRef: markApi,
+    enabledRef,
+    bgElRef,
+    markElRef: markWrapRef,
+  });
+
+  // il cambio pagina dal menu e' un TAGLIO DI SCENA, come in A|V: la camera
+  // spinge dentro il land (bg che scala e sale, monolite che viene incontro
+  // e sfuma) e solo a corsa quasi finita parte la route. Niente overlay:
+  // e' il mondo che si muove, non una tendina.
+  const router = useRouter();
+  const [leaving, setLeaving] = useState(false);
+  const leaveTimer = useRef(null);
+  const onNav = useCallback(
+    (e, href) => {
+      // LINK VERI: cmd/ctrl/shift+click e tasto centrale restano al browser
+      // (nuova tab, ecc.) — il volo intercetta solo il click semplice
+      if (e.metaKey || e.ctrlKey || e.shiftKey || e.altKey || e.button !== 0) return;
+      e.preventDefault();
+      if (leaveTimer.current) return;
+      leaveTimer.current = 1;
+      setLeaving(true); // la UI si leva; il MONDO lo porta via la camera
+      driftApi.current.flyOut(() => router.push(href));
+      // rete di sicurezza: se il volo non arriva, la route parte comunque
+      leaveTimer.current = setTimeout(() => router.push(href), 1600);
+    },
+    [router, driftApi],
+  );
+  useEffect(() => () => clearTimeout(leaveTimer.current), []);
+
+  // il cambio vista e' un VOLO DI CAMERA, non un crossfade: la scena che
+  // lascia fa zoom-out con una rotazione, quella che arriva entra con lo
+  // zoom opposto (il land ha in piu' la sua planata interna). Due fasi:
+  // "out" (0.42s), poi lo swap di scena e "in" (0.6s).
+  const [transit, setTransit] = useState(null);
+  const transitTimers = useRef([]);
+  const switchScene = useCallback((next) => {
+    setScene((prev) => {
+      if (prev === next) return prev;
+      setMoving(true);
+      clearTimeout(moveTimer.current);
+      moveTimer.current = setTimeout(() => setMoving(false), 260);
+      if (window.matchMedia("(prefers-reduced-motion: reduce)").matches) {
+        return next;
+      }
+      transitTimers.current.forEach(clearTimeout);
+      setTransit("out");
+      transitTimers.current = [
+        setTimeout(() => {
+          setScene(next);
+          setTransit("in");
+        }, 400),
+        setTimeout(() => setTransit(null), 1050),
+      ];
+      return prev; // lo swap vero avviene a fine fase "out"
+    });
+  }, []);
+  useEffect(() => () => transitTimers.current.forEach(clearTimeout), []);
 
   const sceneIndex = SCENES.indexOf(scene);
 
   return (
     <>
-      <Background logo={scene === "logo"} />
-      <main className="home-main">
+      {/* il wrapper prende il fixed E il transform della parallasse (il drag
+          della deriva): il canvas dentro torna in flusso a tutto riquadro.
+          Il liquido non va dietro al monolite 3D: nella scena di apertura si
+          spegne in dissolvenza, nelle altre viste resta. */}
+      <div
+        className={`bg-drift ${leaving ? "is-leaving" : ""}`}
+        data-transit={transit || undefined}
+        ref={bgElRef}
+      >
+        {/* IL LIQUIDO RESTA ACCESO ANCHE IN APERTURA (26.11).
+            Prima si spegneva, perche' il fluido passava dietro al monolite con
+            lo STESSO valore della pietra e il marchio ci si perdeva dentro. Ora
+            quel lavoro lo fa il velo nero di MarkSolid, che e' un'ellisse
+            centrata sul soggetto: attorno al marchio il nero e' pieno, verso i
+            bordi la scena torna a respirare. Spegnendo anche il liquido il
+            quadro restava una stanza nera e basta — misurato: angoli a 0.6 su
+            255, cioe' non c'era niente da intravedere. */}
+        <Background logo={false} liquid engineRef={bgEngineRef} />
+      </div>
+      <main className={`home-main ${leaving ? "is-leaving" : ""}`}>
         <header className="site-header">
-          <a className="wordmark" href="/">
-            Omen Wapta
+          <a className="wordmark" href="/" aria-label="Omen Wapta">
+            <span className="wordmark-art" aria-hidden="true" />
           </a>
           <nav className="site-nav">
-            <a href="/releases">Releases</a>
-            <a href="https://omenwapta.bandcamp.com" target="_blank" rel="noreferrer">
+            <a href="/releases" onClick={(e) => onNav(e, "/releases")}>
+              Releases
+            </a>
+            <a href="/events" onClick={(e) => onNav(e, "/events")}>
+              Events
+            </a>
+            <a
+              href="https://omenwapta.bandcamp.com"
+              target="_blank"
+              rel="noreferrer"
+            >
               Bandcamp
             </a>
           </nav>
         </header>
 
-        <section className="hero">
+        <section className="hero" data-transit={transit || undefined}>
+          {/* il monolite della scena di apertura: sempre montato (il WebGL
+              non si ricrea a ogni switch), la scena lo mostra in dissolvenza.
+              Il wrapper ha dimensioni esplicite: .logo3d{height:100%} ignora
+              top/bottom e collasserebbe */}
+          <div
+            ref={markWrapRef}
+            className={`hero-monolith ${scene === "logo" ? "is-visible" : ""}`}
+          >
+            {/* la stessa luce: il monolite legge a ogni fotogramma dove sta
+                l'entita' del fondo e se ne serve come lampada, cosi' le due
+                cose non sono due scene sovrapposte ma un unico ambiente */}
+            <MarkSolid
+              apiRef={markApi}
+              visible={scene === "logo"}
+              lamp={() => bgEngineRef.current?.getLamp?.()}
+            />
+          </div>
+
           <MarkCluster
             releases={releases}
+            extraMedia={extraMedia}
             onHover={onHover}
             view={1}
             visible={scene === "orbit"}
           />
 
-          <div className={`cards-scene ${scene === "cards" ? "is-visible" : ""}`}>
-            <ReleaseSlider releases={releases} />
+          <div
+            className={`cards-scene ${scene === "cards" ? "is-visible" : ""}`}
+          >
+            <ReleaseTerrain
+              releases={releases}
+              visible={scene === "cards"}
+              exiting={transit === "out" && scene === "cards"}
+            />
           </div>
 
-          <div className="view-switch" style={{ "--seg": sceneIndex }} role="group" aria-label="View">
+          <div
+            className="view-switch"
+            style={{ "--seg": sceneIndex }}
+            data-moving={moving || undefined}
+            role="group"
+            aria-label="View"
+          >
             <span className="view-thumb" aria-hidden="true" />
             <button
               type="button"
               aria-pressed={scene === "logo"}
-              onClick={() => setScene("logo")}
+              onClick={() => switchScene("logo")}
               title="Mark"
+              aria-label="Mark"
             >
-              ow
+              <span className="ow-glyph" aria-hidden="true" />
             </button>
             <button
               type="button"
               aria-pressed={scene === "orbit"}
-              onClick={() => setScene("orbit")}
+              onClick={() => switchScene("orbit")}
               title="Orbit"
+              aria-label="Orbit"
             >
-              ∞
+              <span className="ow-star" aria-hidden="true" />
             </button>
             <button
               type="button"
               aria-pressed={scene === "cards"}
-              onClick={() => setScene("cards")}
+              onClick={() => switchScene("cards")}
               title="Cards"
+              aria-label="Cards"
             >
-              ≡
+              <span className="ow-lines" aria-hidden="true" />
             </button>
           </div>
 
@@ -84,9 +228,17 @@ export default function Home({ releases }) {
               </>
             )}
           </div>
-          <p className="hero-tagline">
-            Electronic music label and multidisciplinary platform, Delft NL
-          </p>
+          {/* la frase scorre in verticale lungo il lato destro, mascherata
+              in cima e in fondo: entra ed esce dal buio invece di comparire */}
+          <div className="hero-tagline" aria-label={TAGLINE}>
+            {/* il nastro deve essere più largo del doppio dello schermo:
+                con due sole copie resta un buco a destra e il ciclo si vede */}
+            <div className="hero-tagline-track" aria-hidden="true">
+              {Array.from({ length: 12 }).map((_, i) => (
+                <span key={i}>{TAGLINE}</span>
+              ))}
+            </div>
+          </div>
         </section>
       </main>
     </>

@@ -1,0 +1,33 @@
+/* Mirino a pallini: il contenitore insegue il mouse, i pallini dentro
+   sono in coordinate locali e vengono mossi/scalati solo via transform
+   nel rAF del componente — qui niente transition sugli stati, solo
+   l'opacità di comparsa/sparizione del mirino intero. */
+
+.ow-cursor {
+  position: fixed;
+  top: 0;
+  left: 0;
+  z-index: 9999;
+  pointer-events: none;
+  mix-blend-mode: difference;
+  opacity: 0;
+  transition: opacity 150ms ease-out;
+  will-change: transform, opacity;
+}
+
+.ow-cursor-canvas {
+  position: absolute;
+  top: 0;
+  left: 0;
+  width: 64px;
+  height: 64px;
+  transform: translate(-50%, -50%);
+  /* i pallini sono archi disegnati nel canvas: nitidi a ogni misura */
+}
+
+/* il cursore nativo sparisce ovunque finché il custom è attivo; la classe
+   viene tolta sui campi di testo, così il caret nativo torna da solo */
+body.ow-cursor-none,
+body.ow-cursor-none * {
+  cursor: none !important;
+}

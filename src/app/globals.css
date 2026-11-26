@@ -4,6 +4,9 @@
   --ink-dim: #8a857c;
   --hairline: rgba(232, 228, 221, 0.14);
   --glass: rgba(232, 228, 221, 0.06);
+  --font-text: "Helvetica Neue", Helvetica, Arial, sans-serif;
+  --font-display: "Arial Black", "Arial Bold", Arial, sans-serif;
+  --display-stretch: 1.25; /* scaleX: Arial Black allargato, fake extended */
 }
 
 * {
@@ -19,7 +22,7 @@ html {
 body {
   background: var(--bg);
   color: var(--ink);
-  font-family: "Helvetica Neue", Helvetica, Arial, sans-serif;
+  font-family: var(--font-text);
   letter-spacing: -0.02em;
   line-height: 1.35;
   -webkit-font-smoothing: antialiased;
@@ -60,30 +63,219 @@ main {
   z-index: 1;
 }
 
+/* Fascia di sicurezza sotto la nav: il contenuto le scorre sotto e resta
+   leggibile perché sfuma nel fondo ed è sfocata come un vetro. La maschera
+   serve al BLUR: senza, la sfocatura finirebbe con un taglio netto a metà
+   schermo anche se il colore sfuma. Sta dentro main con z-index 4, cioè
+   sotto il pill delle viste (5) e sotto la barra dei link (10). */
+main::after {
+  content: "";
+  position: fixed;
+  left: 0;
+  right: 0;
+  bottom: 0;
+  /* alta ma leggerissima: la salita deve essere lunga, così non si vede
+     dove comincia. Le tappe seguono una curva, non una retta — un gradiente
+     lineare su fondo scuro si legge sempre come una banda. */
+  height: clamp(130px, 19vh, 230px);
+  z-index: 4;
+  pointer-events: none;
+  background: linear-gradient(
+    to top,
+    rgba(11, 10, 9, 0.92) 0%,
+    rgba(11, 10, 9, 0.62) 22%,
+    rgba(11, 10, 9, 0.34) 44%,
+    rgba(11, 10, 9, 0.15) 64%,
+    rgba(11, 10, 9, 0.05) 82%,
+    rgba(11, 10, 9, 0) 100%
+  );
+  -webkit-backdrop-filter: blur(7px);
+  backdrop-filter: blur(7px);
+  -webkit-mask-image: linear-gradient(
+    to top,
+    #000 0%,
+    rgba(0, 0, 0, 0.72) 26%,
+    rgba(0, 0, 0, 0.4) 50%,
+    rgba(0, 0, 0, 0.16) 72%,
+    transparent 100%
+  );
+  mask-image: linear-gradient(
+    to top,
+    #000 0%,
+    rgba(0, 0, 0, 0.72) 26%,
+    rgba(0, 0, 0, 0.4) 50%,
+    rgba(0, 0, 0, 0.16) 72%,
+    transparent 100%
+  );
+}
+
+/* nome label + link in un'unica riga, giù a sinistra */
 .site-header {
   position: fixed;
-  top: 0;
+  bottom: 0;
   left: 0;
   right: 0;
   z-index: 10;
   display: flex;
-  justify-content: space-between;
-  align-items: baseline;
-  padding: 18px 20px;
+  justify-content: flex-start;
+  /* center, non baseline: il lettering è una maschera senza baseline vera e
+     coi link a 11px la riga risultava sfalsata di qualche pixel */
+  align-items: center;
+  gap: 18px;
+  padding: 18px 20px 30px;
   mix-blend-mode: difference;
+  /* la barra è full-width sopra il pill: i click passano, i link restano attivi */
+  pointer-events: none;
 }
 
+.site-header a {
+  pointer-events: auto;
+}
+
+/* Il nome non è più composto a video: è il lettering disegnato, tracciato
+   in SVG (scripts/trace-mark.py) e usato come maschera, così prende
+   currentColor e continua a funzionare col blend difference della barra. */
 .wordmark {
-  font-size: 15px;
-  font-weight: 500;
-  letter-spacing: -0.03em;
+  display: inline-block;
+  line-height: 0;
+}
+
+.wordmark-art {
+  display: block;
+  height: 11px;
+  /* rapporto del lettering: 19415 x 1499 del tracciato */
+  width: calc(11px * 12.95);
+  background: currentColor;
+  -webkit-mask: url(/ow-wordmark.svg) left center / contain no-repeat;
+  mask: url(/ow-wordmark.svg) left center / contain no-repeat;
 }
 
 .site-nav {
   display: flex;
-  gap: 22px;
-  font-size: 13px;
+  align-items: center;
+  gap: 14px;
+  font-size: 11px;
+  line-height: 1;
+  letter-spacing: -0.02em;
   color: var(--ink-dim);
+  /* il contenitore resta cliccabile: tiene vivo l'hover mentre la mano
+     viaggia dal lettering alle voci */
+  pointer-events: auto;
+}
+
+/* le voci vivono nascoste ed escono solo sull'hover del lettering (o del
+   loro spazio), alla Motel Milano: una alla volta, da sinistra. In uscita
+   aspettano 0.3s, cosi' attraversare il gap non le fa sparire a meta' corsa. */
+.site-nav a {
+  opacity: 0;
+  transform: translateX(-8px);
+  pointer-events: none;
+  transition:
+    opacity 0.24s ease 0.3s,
+    transform 0.3s cubic-bezier(0.2, 0.7, 0.2, 1) 0.3s;
+}
+
+.site-header:hover .site-nav a,
+.site-header:focus-within .site-nav a {
+  opacity: 1;
+  transform: none;
+  pointer-events: auto;
+  transition-delay: 0s;
+}
+
+.site-header:hover .site-nav a:nth-child(2),
+.site-header:focus-within .site-nav a:nth-child(2) {
+  transition-delay: 0.045s;
+}
+
+.site-header:hover .site-nav a:nth-child(3),
+.site-header:focus-within .site-nav a:nth-child(3) {
+  transition-delay: 0.09s;
+}
+
+/* ────────────────────────────────────────────────────────────────── MIRINO
+   Col menu aperto, quattro squadrette gli si chiudono attorno. Non una
+   scatola: una scatola trasformerebbe la barra in un bottone. Solo gli ANGOLI,
+   come le crocette di taglio di un esecutivo — e' quello a farle leggere come
+   micro interfaccia e non come decorazione.
+
+   Arrivano DOPO l'ultima voce (ritardo 0.14s contro i 0.09s della terza): il
+   gesto si legge come "il menu esce e il mirino lo inquadra", invece che come
+   due cose che partono insieme. In chiusura se ne vanno per prime, cosi' non
+   restano a incorniciare il vuoto.
+
+   Un solo pseudo-elemento per otto righine (quattro angoli, due bracci l'uno):
+   niente nodi in piu' nel DOM e niente bordi da disegnare. Il colore e'
+   currentColor, quindi segue il mix-blend-mode della barra come tutto il resto
+   dell'header. */
+.site-nav {
+  position: relative;
+}
+
+.site-nav::before {
+  --arm: 6px;
+  --hair: 1px;
+  content: "";
+  position: absolute;
+  inset: -7px -9px;
+  pointer-events: none;
+  opacity: 0;
+  /* parte un soffio piu' larga e si stringe: il mirino si CHIUDE sul menu */
+  transform: scale(1.07);
+  background-repeat: no-repeat;
+  background-image:
+    linear-gradient(currentColor, currentColor),
+    linear-gradient(currentColor, currentColor),
+    linear-gradient(currentColor, currentColor),
+    linear-gradient(currentColor, currentColor),
+    linear-gradient(currentColor, currentColor),
+    linear-gradient(currentColor, currentColor),
+    linear-gradient(currentColor, currentColor),
+    linear-gradient(currentColor, currentColor);
+  background-size:
+    var(--arm) var(--hair), var(--hair) var(--arm),
+    var(--arm) var(--hair), var(--hair) var(--arm),
+    var(--arm) var(--hair), var(--hair) var(--arm),
+    var(--arm) var(--hair), var(--hair) var(--arm);
+  background-position:
+    left top, left top,
+    right top, right top,
+    left bottom, left bottom,
+    right bottom, right bottom;
+  transition:
+    opacity 0.18s ease,
+    transform 0.3s cubic-bezier(0.2, 0.7, 0.2, 1);
+}
+
+.site-header:hover .site-nav::before,
+.site-header:focus-within .site-nav::before {
+  opacity: 0.5;
+  transform: none;
+  transition-delay: 0.14s;
+}
+
+/* niente hover su touch: le voci restano sempre visibili */
+@media (pointer: coarse) {
+  .site-nav a {
+    opacity: 1;
+    transform: none;
+    pointer-events: auto;
+  }
+
+  /* col menu sempre aperto il mirino e' sempre al suo posto: non c'e' nessun
+     gesto da raccontare, quindi non si anima */
+  .site-nav::before {
+    opacity: 0.5;
+    transform: none;
+    transition: none;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .site-nav::before {
+    transform: none;
+    transition: opacity 0.18s ease;
+  }
 }
 
 .site-nav a:hover {

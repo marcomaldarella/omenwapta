@@ -3,9 +3,89 @@
   overflow: hidden;
 }
 
+/* solo in home lo sfondo vive dentro questo wrapper: e' LUI a prendere il
+   fixed e il transform della parallasse (la camera in mano della deriva).
+   Il canvas .bg-canvas e' fixed in globals.css per le altre pagine: qui
+   torna absolute dentro il riquadro, cosi' il transform non gli crea un
+   containing block ambiguo. scale(1.1) di base = margine perche' la
+   traslazione non scopra mai i bordi */
+.bg-drift {
+  position: fixed;
+  inset: 0;
+  z-index: 0;
+  pointer-events: none;
+  transform: scale(1.1);
+  will-change: transform;
+}
+
+.bg-drift .bg-canvas {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+}
+
+/* BLUR PROGRESSIVO = profondita' di campo. Il fondo e' una simulazione viva e
+   sta sullo stesso piano del monolite: tutto a fuoco, i due piani si
+   confondono. Qui il centro resta nitido (e' dove sta il marchio) e il fuoco
+   si perde verso la cornice, come una lente aperta.
+   Un solo strato: la progressione la fa la MASCHERA, non una pila di raggi
+   diversi — tre backdrop-filter a tutto schermo sopra un canvas che gira a
+   ogni fotogramma si pagano cari. E' ::after perche' uno pseudo-elemento
+   ::before verrebbe dipinto PRIMA del canvas e non avrebbe niente dietro da
+   sfocare. */
+.bg-drift::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+  backdrop-filter: blur(7px);
+  -webkit-backdrop-filter: blur(7px);
+  mask-image: radial-gradient(
+    ellipse 62% 58% at 50% 48%,
+    transparent 0%,
+    transparent 42%,
+    rgba(0, 0, 0, 0.55) 68%,
+    #000 100%
+  );
+  -webkit-mask-image: radial-gradient(
+    ellipse 62% 58% at 50% 48%,
+    transparent 0%,
+    transparent 42%,
+    rgba(0, 0, 0, 0.55) 68%,
+    #000 100%
+  );
+}
+
 .hero {
   position: relative;
   height: 100svh;
+}
+
+/* il monolite della scena di apertura: quadrato centrato, sotto il pill (5)
+   e sopra lo sfondo. Dimensioni ESPLICITE sul wrapper: .logo3d{height:100%}
+   vince su top/bottom, con l'inset da solo collasserebbe a zero */
+.hero-monolith {
+  position: absolute;
+  left: 50%;
+  top: 50%;
+  width: min(97vh, 94vw);
+  height: min(97vh, 94vw);
+  transform: translate(-50%, -50%);
+  pointer-events: none;
+  /* niente dissolvenza d'ingresso (26.11): il marchio si accende appena il
+     primo fotogramma e' pronto. Il caricamento vero lo faremo a parte */
+  opacity: 0;
+}
+
+.hero-monolith.is-visible {
+  opacity: 1;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .hero-monolith {
+    transition: none;
+  }
 }
 
 /* la vista card: overlay a tutto viewport, raggiungibile solo dallo switch */
@@ -14,6 +94,15 @@
   inset: 0;
   display: block;
   overflow: hidden;
+  /* il campo della home resta come CIELO in alto; in basso il velo
+     chiude al quasi-nero, cosi' le scan-line del land vivono sul buio */
+  background: linear-gradient(
+    180deg,
+    rgba(4, 3, 2, 0.62) 0%,
+    rgba(4, 3, 2, 0.82) 34%,
+    rgba(3, 2, 2, 0.97) 62%,
+    rgba(2, 2, 2, 0.99) 100%
+  );
   opacity: 0;
   pointer-events: none;
   transition: opacity 0.45s cubic-bezier(0.2, 0.7, 0.2, 1);
@@ -69,19 +158,25 @@
 }
 
 .hero-info-catalog {
-  font-size: 12px;
+  font-size: 10px;
   color: var(--ink-dim);
   font-variant-numeric: tabular-nums;
 }
 
 .hero-info-title {
-  font-size: clamp(18px, 2.6vw, 30px);
-  font-weight: 500;
-  letter-spacing: -0.035em;
-  max-width: 60vw;
+  font-family: var(--font-display);
+  text-transform: uppercase;
+  font-size: clamp(14px, 1.8vw, 22px);
+  font-weight: 900;
+  letter-spacing: -0.04em;
+  line-height: 1.12;
+  max-width: 48vw;
+  transform: scaleX(var(--display-stretch));
+  transform-origin: 0 50%;
 }
 
-/* switch tra le due viste del marchio */
+/* switch tra le viste del marchio: una vasca scavata nel fondo — bordo alto
+   in ombra, labbro basso che prende luce — con il tasto attivo in rilievo */
 .view-switch {
   position: absolute;
   left: 50%;
@@ -89,61 +184,226 @@
   transform: translateX(-50%);
   display: flex;
   align-items: stretch;
-  border: 1px solid var(--hairline);
   border-radius: 999px;
-  background: var(--glass);
-  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.12);
-  padding: 3px;
+  /* la vasca era verde (tarata sul campo sepia di prima): ora il fondo e'
+     Sanguis, il neutro caldo scuro la fa sedere nel quadro */
+  background: linear-gradient(180deg, #0a0708 0%, #141010 55%, #1d1715 100%);
+  box-shadow:
+    /* parete interna: buio in alto, niente in basso */
+    inset 0 2px 4px rgba(5, 2, 3, 0.9),
+    inset 0 1px 1px rgba(5, 2, 3, 0.95),
+    /* le testate della vasca rientrano in ombra: il cavo e' tondo, non
+       un canale piatto */
+    inset 7px 0 9px -7px rgba(0, 0, 0, 0.55),
+    inset -7px 0 9px -7px rgba(0, 0, 0, 0.55),
+    /* filo di luce calda che il labbro inferiore raccoglie */
+    inset 0 -1px 0 rgba(214, 186, 180, 0.14),
+    /* bordo esterno che stacca dal fondo */
+    0 1px 0 rgba(232, 221, 218, 0.05),
+    0 -1px 0 rgba(0, 0, 0, 0.6);
+  padding: 4px;
   z-index: 5;
+  isolation: isolate;
+}
+
+/* grana: un velo di rumore sopra tutto il pill, statico */
+.view-switch::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  border-radius: inherit;
+  background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='120' height='120'%3E%3Cfilter id='n'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='0.9' numOctaves='2' stitchTiles='stitch'/%3E%3C/filter%3E%3Crect width='100%25' height='100%25' filter='url(%23n)'/%3E%3C/svg%3E");
+  background-size: 120px 120px;
+  opacity: 0.07;
+  mix-blend-mode: overlay;
+  pointer-events: none;
+  z-index: 3;
 }
 
 .view-switch button {
   position: relative;
   z-index: 1;
-  width: 44px;
-  height: 30px;
+  width: 46px;
+  height: 32px;
   display: grid;
   place-items: center;
-  font-size: 14px;
+  /* il glifo ≡ e' testo: a 17px pareggia otticamente i mask da 18px */
+  font-size: 17px;
   letter-spacing: -0.02em;
   line-height: 1;
-  color: var(--ink-dim);
-  transition: color 0.2s ease;
+  /* il grigio era verdognolo, tarato sul campo di prima */
+  color: #8a7f7a;
+  transition: color 0.18s ease;
   border-radius: 999px;
+}
+
+.view-switch button:hover {
+  color: #c9c3b8;
 }
 
 .view-switch button[aria-pressed="true"] {
-  color: var(--bg);
+  /* sul tasto antracite il logo e' BIANCO pieno: deve leggersi subito */
+  color: #ffffff;
+  text-shadow: 0 1px 1px rgba(10, 10, 12, 0.65);
 }
 
+/* il glifo lista nel terzo segmento: tre barre disegnate, non il carattere
+   ≡ — il testo ha le sue metriche e non pareggia mai con le mask */
+.ow-lines {
+  /* croce di pallini (26.11): cinque dischi — centro + quattro bracci —
+     disegnati con radial-gradient, cosi' restano tondi a ogni densita'
+     e prendono currentColor come le altre mask del pill */
+  display: block;
+  width: 15px;
+  height: 15px;
+  --d: radial-gradient(circle at center, currentColor 0 48%, transparent 52%);
+  background:
+    var(--d) 50% 0 / 5px 5px no-repeat,
+    var(--d) 0 50% / 5px 5px no-repeat,
+    var(--d) 50% 50% / 5px 5px no-repeat,
+    var(--d) 100% 50% / 5px 5px no-repeat,
+    var(--d) 50% 100% / 5px 5px no-repeat;
+  transition: background 0.2s ease;
+}
+
+.view-switch button:active {
+  transform: scale(0.96);
+}
+
+/* logo OW nel primo segmento: mask alpha che prende currentColor.
+   Taglie OTTICHE pareggiate a 15px, misurate sui bbox veri delle mask:
+   il glifo OW riempie l'89% della sua scatola (-> box 17), la stella il
+   100% (-> box 15), le barre sono disegnate esatte. */
+.ow-glyph {
+  display: block;
+  width: 17px;
+  height: 17px;
+  background: currentColor;
+  -webkit-mask: url(/ow-glyph.png) center / contain no-repeat;
+  mask: url(/ow-glyph.png) center / contain no-repeat;
+  transition: background 0.2s ease;
+}
+
+/* il tasto attivo: un cuscinetto in rilievo dentro la vasca — faccia chiara
+   che degrada verso il basso, cresta che prende luce, ombra portata sul fondo */
 .view-thumb {
   position: absolute;
-  top: 3px;
-  bottom: 3px;
-  left: 3px;
-  width: 44px;
+  top: 4px;
+  bottom: 4px;
+  left: 4px;
+  width: 46px;
   border-radius: 999px;
-  background: var(--ink);
-  transform: translateX(calc(var(--seg, 0) * 44px));
-  transition: transform 0.22s cubic-bezier(0.2, 0.7, 0.2, 1);
+  /* l'accento e' ANTRACITE, non rosso: il campo sanguigno sta sotto, il
+     menu e' meccanica neutra. Faccia PIANA — un colore, nessuna bombatura —
+     e il rilievo vive solo nei fillet, a doppio filo: la riga netta del
+     raccordo piu' la sua penombra, come uno smusso tornito. */
+  background: #2b2c2e;
+  box-shadow:
+    /* fillet alto: filo netto + penombra che scende */
+    inset 0 1px 0 rgba(224, 226, 232, 0.38),
+    inset 0 2px 2px -1px rgba(224, 226, 232, 0.12),
+    /* i fianchi: un filo di luce da un lato, ombra dall'altro */
+    inset 1px 0 0 rgba(224, 226, 232, 0.09),
+    inset -1px 0 0 rgba(8, 8, 10, 0.4),
+    /* fillet basso: filo netto + penombra che sale */
+    inset 0 -1px 0 rgba(6, 6, 8, 0.65),
+    inset 0 -2px 2px -1px rgba(6, 6, 8, 0.3),
+    /* contatto + portata morbida: il tasto sta sopra il fondo della vasca */
+    0 1px 2px rgba(0, 0, 0, 0.6),
+    0 4px 10px -2px rgba(6, 6, 8, 0.55);
+  transform: translateX(calc(var(--seg, 0) * 46px));
+  transition: transform 0.24s cubic-bezier(0.2, 0.7, 0.2, 1);
 }
 
+/* mentre scivola si stira nel senso della corsa e si schiaccia un filo,
+   poi si riassesta: il momento fisico del fluido, senza rimbalzo */
+.view-switch[data-moving="true"] .view-thumb {
+  animation: thumb-squash 0.24s cubic-bezier(0.2, 0.7, 0.2, 1);
+}
+
+@keyframes thumb-squash {
+  0% {
+    scale: 1 1;
+  }
+  45% {
+    scale: 1.18 0.9;
+  }
+  100% {
+    scale: 1 1;
+  }
+}
 
 @media (prefers-reduced-motion: reduce) {
   .view-thumb {
     transition: none;
+    animation: none !important;
   }
 }
 
+/* marquee orizzontale nella fascia a piede pagina: la frase scorre e la
+   maschera la fa entrare e uscire dal buio ai due lati */
+/* sta sulla stessa riga della nav in fondo (.site-header: padding 18px 20px 30px)
+   e ne occupa l'ultimo terzo, giustificato a destra */
 .hero-tagline {
   position: absolute;
+  left: auto;
   right: 20px;
-  bottom: 86px;
-  font-size: 12px;
+  bottom: 30px;
+  /* 26.11: il nastro e' mascherato a META' della larghezza di prima —
+     la frase entra ed esce dal buio in uno spazio piu' stretto */
+  width: 17%;
+  font-size: 11px;
+  /* stessa riga ottica della nav: 11px/1 su bottom 30, come .site-header */
+  line-height: 1;
+  overflow: hidden;
+  pointer-events: none;
+  /* sfuma lungo tutta la corsa, non solo sugli ultimi millimetri */
+  -webkit-mask-image: linear-gradient(
+    90deg,
+    transparent 0,
+    rgba(0, 0, 0, 0.35) 14%,
+    #000 42%,
+    #000 58%,
+    rgba(0, 0, 0, 0.35) 86%,
+    transparent 100%
+  );
+  mask-image: linear-gradient(
+    90deg,
+    transparent 0,
+    rgba(0, 0, 0, 0.35) 14%,
+    #000 42%,
+    #000 58%,
+    rgba(0, 0, 0, 0.35) 86%,
+    transparent 100%
+  );
+}
+
+.hero-tagline-track {
+  display: flex;
+  width: max-content;
+  /* il nastro è doppio: a metà corsa è tornato identico a se stesso */
+  animation: tagline-scroll 34s linear infinite;
+}
+
+.hero-tagline-track span {
+  padding-right: 3.5em;
+  /* stessa misura e stesso tono dei link della nav accanto */
+  font-size: 11px;
+  letter-spacing: -0.02em;
   color: var(--ink-dim);
-  max-width: 220px;
-  text-align: right;
-  text-wrap: balance;
+  white-space: nowrap;
+}
+
+@keyframes tagline-scroll {
+  to {
+    transform: translateX(-50%);
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .hero-tagline-track {
+    animation: none;
+  }
 }
 
 @media (max-width: 900px) {
@@ -154,8 +414,170 @@
   }
 
   .hero-tagline {
-    right: 20px;
-    bottom: 24px;
-    max-width: 180px;
+    width: 52%;
+  }
+}
+
+/* il marchio a stella nel segmento centrale del pill, al posto del simbolo
+   di infinito: stessa taglia degli altri due glifi */
+.ow-star {
+  display: block;
+  width: 15px;
+  height: 15px;
+  background: currentColor;
+  -webkit-mask: url(/ow-star.svg) center / contain no-repeat;
+  mask: url(/ow-star.svg) center / contain no-repeat;
+  transition: background 0.2s ease;
+}
+
+/* ------------------------------------------------------------------ */
+/*  TAGLIO DI SCENA (menu -> route), come in A|V: niente tendine — e'  */
+/*  la camera che spinge dentro il land. Il push sta sul CANVAS (il    */
+/*  wrapper ha il transform inline della parallasse scritto dal rAF    */
+/*  dell'hook: una classe li' verrebbe sovrascritta a ogni frame).     */
+/* ------------------------------------------------------------------ */
+/* (25.11 sera) il vecchio push CSS e' stato sostituito dal VOLO DI CAMERA
+   vero dentro useLookDrift: yaw che corre + zoom + parallasse per layer.
+   Qui restano solo l'uscita della UI e delle scene non-3D. */
+
+/* il taglio vale da OGNI vista: anche la scena attiva (le carte, la curva
+   ∞) viene spinta verso la camera e sfuma — da li' il monolite non c'e' e
+   senza questo il cambio pagina sembrava solo un ritardo */
+.home-main.is-leaving .cards-scene,
+.home-main.is-leaving .mark-cluster {
+  animation: ow-leave-scene 0.72s cubic-bezier(0.5, 0, 0.85, 0.5) forwards;
+}
+
+@keyframes ow-leave-scene {
+  to {
+    transform: scale(1.12);
+    opacity: 0;
+  }
+}
+
+/* la UI si leva di mezzo per prima: il mondo resta solo */
+.home-main.is-leaving .site-header,
+.home-main.is-leaving .view-switch,
+.home-main.is-leaving .hero-tagline,
+.home-main.is-leaving .hero-info {
+  opacity: 0;
+  transition: opacity 0.3s ease;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .home-main.is-leaving .cards-scene,
+  .home-main.is-leaving .mark-cluster {
+    animation: none;
+  }
+}
+
+/* ------------------------------------------------------------------ */
+/*  VOLO DI CAMERA TRA LE VISTE (pill ow|∞|≡): niente crossfade — la   */
+/*  scena che lascia fa uno ZOOM OUT con una rotazione di camera, la   */
+/*  scena che arriva entra con lo zoom opposto. Il land (≡) in piu'    */
+/*  ha la sua planata interna (ReleaseTerrain). Lo sfondo pulsa di un  */
+/*  filo per dare continuita' di mondo.                                */
+/* ------------------------------------------------------------------ */
+.hero[data-transit="out"] .mark-cluster:not(.is-hidden) {
+  animation: ow-fly-out 0.42s cubic-bezier(0.55, 0, 0.9, 0.45) forwards;
+}
+
+/* la vista ≡ NON si zooma via in CSS: esce con la sua CONTRO-PLANATA 3D
+   (ReleaseTerrain prop `exiting`); qui solo la dissolvenza di chiusura */
+.hero[data-transit="out"] .cards-scene.is-visible {
+  animation: ow-fade-out 0.44s ease forwards;
+}
+
+@keyframes ow-fade-out {
+  70% {
+    opacity: 1;
+  }
+  to {
+    opacity: 0;
+  }
+}
+
+/* il monolite ha il translate di centraggio nel transform di base: le
+   keyframes DEVONO ricomporlo, o il pezzo salta in alto a sinistra */
+.hero[data-transit="out"] .hero-monolith.is-visible {
+  animation: ow-fly-out-mark 0.42s cubic-bezier(0.55, 0, 0.9, 0.45) forwards;
+}
+
+@keyframes ow-fly-out-mark {
+  to {
+    transform: translate(-50%, -50%) scale(0.8) rotate(-2.6deg);
+    opacity: 0;
+    filter: blur(2px);
+  }
+}
+
+@keyframes ow-fly-out {
+  to {
+    transform: scale(0.8) rotate(-2.6deg);
+    opacity: 0;
+    filter: blur(2px);
+  }
+}
+
+.hero[data-transit="in"] .mark-cluster:not(.is-hidden),
+.hero[data-transit="in"] .cards-scene.is-visible {
+  animation: ow-fly-in 0.6s cubic-bezier(0.16, 0.7, 0.2, 1) both;
+}
+
+.hero[data-transit="in"] .hero-monolith.is-visible {
+  animation: ow-fly-in-mark 0.6s cubic-bezier(0.16, 0.7, 0.2, 1) both;
+}
+
+@keyframes ow-fly-in-mark {
+  from {
+    transform: translate(-50%, -50%) scale(1.22) rotate(2deg);
+    opacity: 0;
+    filter: blur(3px);
+  }
+  to {
+    transform: translate(-50%, -50%);
+    opacity: 1;
+    filter: none;
+  }
+}
+
+@keyframes ow-fly-in {
+  from {
+    transform: scale(1.22) rotate(2deg);
+    opacity: 0;
+    filter: blur(3px);
+  }
+  to {
+    transform: none;
+    opacity: 1;
+    filter: none;
+  }
+}
+
+/* la pulsazione del mondo sotto, comune alle due fasi */
+.bg-drift[data-transit] .bg-canvas {
+  animation: ow-fly-world 1.02s cubic-bezier(0.4, 0, 0.3, 1);
+}
+
+@keyframes ow-fly-world {
+  35% {
+    transform: scale(1.07);
+    filter: brightness(0.82);
+  }
+  100% {
+    transform: none;
+    filter: none;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .hero[data-transit="out"] .hero-monolith.is-visible,
+  .hero[data-transit="out"] .mark-cluster:not(.is-hidden),
+  .hero[data-transit="out"] .cards-scene.is-visible,
+  .hero[data-transit="in"] .hero-monolith.is-visible,
+  .hero[data-transit="in"] .mark-cluster:not(.is-hidden),
+  .hero[data-transit="in"] .cards-scene.is-visible,
+  .bg-drift[data-transit] .bg-canvas {
+    animation: none;
   }
 }
