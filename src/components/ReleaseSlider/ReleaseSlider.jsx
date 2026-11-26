@@ -23,6 +23,7 @@ export default function ReleaseSlider({ releases }) {
     let disposed = false;
 
     const reduced = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+    const coarse = window.matchMedia("(pointer: coarse)").matches;
 
     const state = {
       x: 0,
@@ -43,6 +44,73 @@ export default function ReleaseSlider({ releases }) {
           : items[0].offsetWidth || 1;
     }
     measure();
+
+    /* La rotazione delle lastre è UN SOLO angolo che evolve nel tempo, non
+       due animazioni CSS che si scambiano: quello faceva ripartire l'angolo
+       da zero a ogni entrata e uscita del mouse. Qui il dondolo è continuo,
+       l'hover ci somma un giro, e all'uscita il giro si chiude sul multiplo
+       di 360 più vicino invece di tagliare. */
+    const spins = items.map((el, i) => ({
+      el: el.querySelector(".plate-spin"),
+      physical: el.classList.contains("is-physical"),
+      turn: 0, // giro accumulato dall'hover
+      hover: false,
+      settling: false,
+      phase: i * 1.37, // i dondoli non sono mai sincronizzati fra loro
+    }));
+
+    const onEnter = (e) => {
+      const i = Number(e.currentTarget.dataset.idx);
+      if (spins[i]) spins[i].hover = true;
+    };
+    const onLeave = (e) => {
+      const i = Number(e.currentTarget.dataset.idx);
+      if (spins[i]) {
+        spins[i].hover = false;
+        spins[i].settling = true;
+      }
+    };
+    if (!coarse) {
+      items.forEach((el) => {
+        el.addEventListener("pointerenter", onEnter);
+        el.addEventListener("pointerleave", onLeave);
+      });
+    }
+
+    function spin(dt, now, focusIndex) {
+      for (let i = 0; i < spins.length; i++) {
+        const s = spins[i];
+        if (!s.el) continue;
+        if (!s.physical) {
+          // le digitali non hanno un dorso: restano sul fronte
+          s.el.style.transform = "";
+          continue;
+        }
+        if (reduced) {
+          s.el.style.transform = "";
+          continue;
+        }
+
+        if (s.hover) {
+          s.turn += dt * 72; // gradi al secondo
+          s.settling = false;
+        } else if (s.settling) {
+          // si chiude il giro cominciato, non lo si taglia a metà
+          const target = Math.round(s.turn / 360) * 360;
+          s.turn += (target - s.turn) * Math.min(dt * 3.2, 1);
+          if (Math.abs(target - s.turn) < 0.4) {
+            s.turn = 0;
+            s.settling = false;
+          }
+        }
+
+        // il dondolo c'è solo sulla lastra a fuoco, e si somma al giro
+        const sway =
+          i === focusIndex ? Math.sin(now / 1000 * 0.62 + s.phase) * 26 : 0;
+        const angle = s.turn + sway;
+        s.el.style.transform = angle ? `rotateY(${angle.toFixed(2)}deg)` : "";
+      }
+    }
 
     function onPointerDown(e) {
       state.dragging = true;
@@ -145,8 +213,10 @@ export default function ReleaseSlider({ releases }) {
         setFocus(f);
       }
 
-      // arco prospettico: i laterali rimpiccioliscono, salgono e ruotano
-      // verso il centro
+      // Fuga a destra: le lastre si allontanano verso il fondo mentre a
+      // sinistra incombono. Le due linee — bordo alto e bordo basso —
+      // convergono verso lo stesso punto, quindi la quota sale e la scala
+      // scende insieme. Fuori fuoco la messa a fuoco si perde per davvero.
       for (let i = 0; i < items.length; i++) {
         const el = items[i];
         const n = i - progress;
@@ -156,15 +226,36 @@ export default function ReleaseSlider({ releases }) {
           continue;
         }
         el.style.visibility = "";
-        const scale = Math.max(0.45, 1 - a * 0.15);
-        // punto di vista spostato: verso sinistra si allontanano (z indietro
-        // e leggermente più in alto), verso destra si avvicinano
-        const tz = Math.max(-120, Math.min(120, n * 36));
-        const y = -Math.min(a * a * 16, 90) + n * 5;
+        // arco prospettico: i laterali rimpiccioliscono, salgono e ruotano
+        // verso il centro (il punto di vista è spostato: a sinistra più
+        // lontane, a destra più vicine)
+        // la fila pende da sinistra a destra: a sinistra le lastre sono più
+        // lontane e più alte, a destra più vicine e più basse — l'asse della
+        // fuga è obliquo, non orizzontale
+        const scale = Math.max(0.45, 1 - a * 0.15) * (1 + n * 0.05);
+        const tz = Math.max(-150, Math.min(150, n * 52));
+        const y = -Math.min(a * a * 16, 90) + n * 26;
         const ry = Math.max(-24, Math.min(24, -n * 12));
-        el.style.transform = `translate3d(0, ${y.toFixed(1)}px, ${tz.toFixed(1)}px) rotateX(12deg) rotateY(${ry.toFixed(2)}deg) scale(${scale.toFixed(3)})`;
-        el.style.zIndex = String(100 - Math.round(a * 8));
+        // niente accavallamenti con la lastra al centro: allontanandosi dal
+        // fuoco le altre si distanziano, così la scala ridotta non le fa
+        // scivolare addosso a quella grande
+        const spread = n * Math.min(a, 3) * 30;
+        // skew leggero: una pendenza di base su tutte e una progressiva con
+        // la distanza dal fuoco — la fila si inclina, non e' mai a piombo
+        const sk = Math.max(-4.5, Math.min(4.5, -1.4 - n * 1.1));
+        el.style.transform = `translate3d(${spread.toFixed(1)}px, ${y.toFixed(1)}px, ${tz.toFixed(1)}px) rotateX(12deg) rotateY(${ry.toFixed(2)}deg) skewY(${sk.toFixed(2)}deg) scale(${scale.toFixed(3)})`;
+        // quella al centro sta sopra a tutte, da qualunque lato arrivi
+        el.style.zIndex = String(200 - Math.round(a * 20));
+        el.classList.toggle("is-focus", i === f);
+        // profondità di campo: netta solo quella a fuoco (su telefono no,
+        // il blur animato lì costa troppo)
+        if (!coarse) {
+          const blur = Math.min(a * 2.6, 8);
+          el.style.filter = blur > 0.15 ? `blur(${blur.toFixed(2)}px)` : "";
+        }
       }
+
+      spin(dt, now, f);
     }
 
     raf = requestAnimationFrame(frame);
@@ -186,6 +277,10 @@ export default function ReleaseSlider({ releases }) {
       viewport.removeEventListener("click", onClickCapture, true);
       viewport.removeEventListener("wheel", onWheel);
       window.removeEventListener("resize", measure);
+      items.forEach((el) => {
+        el.removeEventListener("pointerenter", onEnter);
+        el.removeEventListener("pointerleave", onLeave);
+      });
     };
   }, [releases.length]);
 
@@ -199,7 +294,9 @@ export default function ReleaseSlider({ releases }) {
           {releases.map((r, i) => (
             <a
               key={r.slug}
-              className="disc-item"
+              // solo i dischi fisici girano: una digital non ha un dorso da
+              // mostrare, il retro sarebbe una pagina inventata
+              className={`disc-item ${r.backCard ? "is-physical" : "is-digital"}`}
               data-idx={i}
               href={`/releases/${r.slug}`}
               ref={(el) => {
@@ -208,9 +305,26 @@ export default function ReleaseSlider({ releases }) {
               draggable="false"
               aria-label={`${r.artist} — ${r.title}`}
             >
+              {/* la lastra ha uno spessore vero: due facce distanziate in z
+                  e quattro fianchi. Quella a fuoco dondola e lascia
+                  intravedere il retro; in hover parte il giro completo. */}
               <span className="plate">
-                <img src={r.coverCard} alt="" draggable="false" />
-                <span className="plate-gloss" />
+                <span className="plate-spin">
+                  <span className="plate-face plate-front">
+                    <img src={r.coverCard} alt="" draggable="false" />
+                    <span className="plate-gloss" />
+                  </span>
+                  {r.backCard && (
+                    <span className="plate-face plate-back">
+                      <img src={r.backCard} alt="" draggable="false" />
+                      <span className="plate-gloss" />
+                    </span>
+                  )}
+                  <span className="plate-edge plate-edge--l" />
+                  <span className="plate-edge plate-edge--r" />
+                  <span className="plate-edge plate-edge--t" />
+                  <span className="plate-edge plate-edge--b" />
+                </span>
               </span>
             </a>
           ))}
@@ -219,12 +333,21 @@ export default function ReleaseSlider({ releases }) {
 
       {focused && (
         <div className="list-info" key={focused.slug} aria-live="polite">
-          <h2 className="li-title">{focused.title}</h2>
-          <p className="li-artist">{focused.artist}</p>
-          <p className="li-meta">
-            {focused.catalog}
-            {year ? ` — ${year}` : ""}
-          </p>
+          <h2 className="li-title">
+            <span className="li-cat">{focused.catalog}</span>
+            {focused.title}
+            <span className="li-side">
+              <span className="li-artist">{focused.artist}</span>
+              {/* riga di servizio in basso: anno e formato. Il formato riprende
+                  il blocco pieno invertito del catalogo, non un altro segno */}
+              <span className="li-foot">
+                <span className="li-year">{year}</span>
+                {focused.format && (
+                  <span className="li-fmt">{focused.format}</span>
+                )}
+              </span>
+            </span>
+          </h2>
         </div>
       )}
     </section>

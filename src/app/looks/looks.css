@@ -1,0 +1,178 @@
+/* /looks — il lab della navigazione A|V. Stessa lingua del sito:
+   antracite piatto, fillet a doppio filo, sentence case, tracking stretto. */
+
+.lk-stage {
+  position: fixed;
+  inset: 0;
+  overflow: hidden;
+  background: #060607;
+  cursor: grab;
+  z-index: 0;
+}
+.lk-stage:active {
+  cursor: grabbing;
+}
+
+/* il campo sta dietro: scalato di un filo per coprire la corsa della
+   parallasse (sin(yaw)·0.085·z non supera mai il 5% del viewport) */
+.lk-bg {
+  position: absolute;
+  inset: 0;
+  will-change: transform;
+}
+.lk-canvas {
+  display: block;
+  width: 100%;
+  height: 100%;
+}
+
+/* l'entità: il marchio in cemento, fermo. Il wrapper ha misura esplicita
+   perché .logo3d{height:100%} vince su qualunque top/bottom. */
+.lk-mark {
+  position: absolute;
+  left: 50%;
+  top: 50%;
+  width: min(96vh, 94vw);
+  height: min(96vh, 94vw);
+  transform: translate(-50%, -51%);
+  pointer-events: none;
+  z-index: 1;
+}
+
+.lk-head {
+  position: absolute;
+  top: 20px;
+  left: 24px;
+  z-index: 3;
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+  font-size: 11px;
+  letter-spacing: -0.01em;
+}
+.lk-head a {
+  color: #dddbd7;
+  text-decoration: none;
+}
+.lk-head span {
+  color: #5d5c5a;
+  font-size: 10px;
+}
+
+.lk-now {
+  position: absolute;
+  top: 20px;
+  right: 24px;
+  z-index: 3;
+  font-size: 11px;
+  letter-spacing: -0.01em;
+  color: #8f8d8a;
+  display: flex;
+  gap: 8px;
+  align-items: baseline;
+}
+.lk-now b {
+  font-weight: 400;
+  color: #dddbd7;
+}
+
+.lk-hint {
+  position: absolute;
+  bottom: 26px;
+  right: 24px;
+  z-index: 3;
+  font-size: 10px;
+  letter-spacing: -0.01em;
+  line-height: 1.7;
+  color: #5d5c5a;
+  text-align: right;
+}
+
+/* gli slot del Set: la vasca e i tasti della pill di home — piatto,
+   rilievo solo sui fillet (riga + penombra), mai bombature */
+.lk-set {
+  position: absolute;
+  left: 50%;
+  bottom: 24px;
+  transform: translateX(-50%);
+  z-index: 3;
+  display: flex;
+  gap: 1px;
+  padding: 3px;
+  border-radius: 12px;
+  background: #1c1d1f;
+  box-shadow:
+    inset 0 0 0 1px #000,
+    inset 0 1px 0 #3a3b3d;
+}
+.lk-set button {
+  appearance: none;
+  border: 0;
+  background: #2b2c2e;
+  color: #8f8d8a;
+  font-family: inherit;
+  font-size: 10.5px;
+  letter-spacing: -0.01em;
+  line-height: 1;
+  padding: 9px 13px 8px;
+  cursor: pointer;
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 4px;
+  min-width: 68px;
+  border-radius: 2px;
+  transition: color 0.18s ease;
+}
+.lk-set button:first-child {
+  border-radius: 9px 2px 2px 9px;
+}
+.lk-set button:last-child {
+  border-radius: 2px 9px 9px 2px;
+}
+.lk-set button b {
+  font-weight: 400;
+  font-size: 9px;
+  letter-spacing: 0;
+  color: #595856;
+}
+.lk-set button:hover {
+  color: #c9c7c4;
+}
+.lk-set button.cur {
+  color: #f0efec;
+}
+.lk-set button.cur b {
+  color: #8f8d8a;
+}
+
+/* l'intensita' della deriva: un filo che si riempie, niente numeri */
+.lk-int {
+  position: absolute;
+  left: 50%;
+  bottom: 28px;
+  transform: translateX(-50%);
+  z-index: 3;
+  width: 120px;
+  height: 1px;
+  background: #3a3b3d;
+  overflow: hidden;
+}
+.lk-int span {
+  display: block;
+  width: 100%;
+  height: 100%;
+  background: #8f8d8a;
+  transform-origin: 0 50%;
+  transform: scaleX(0.25);
+}
+
+@media (pointer: coarse) {
+  .lk-hint {
+    display: none;
+  }
+  .lk-set button {
+    min-width: 0;
+    padding: 9px 11px 8px;
+  }
+}

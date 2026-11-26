@@ -4,11 +4,46 @@
 }
 
 .catalogue-title {
-  padding-top: 110px;
-  font-size: clamp(32px, 6vw, 76px);
-  font-weight: 500;
-  letter-spacing: -0.045em;
-  line-height: 1;
+  grid-area: stack;
+  align-self: center;
+  z-index: 2;
+  font-family: var(--font-display);
+  text-transform: uppercase;
+  font-size: clamp(13px, 1.7vw, 23px);
+  font-weight: 900;
+  letter-spacing: -0.04em;
+  line-height: 1.05;
+  /* il box nasce stretto: lo scaleX lo riporta a misura senza aprire la
+     scrollbar orizzontale; stirato dal centro perché resti in asse */
+  width: calc(100% / var(--display-stretch));
+  transform: scaleX(var(--display-stretch));
+  transform-origin: 50% 50%;
+}
+
+/* testata in asse: il titolo sta SOPRA il marchio estruso — stessa cella di
+   griglia, si sovrappongono */
+.catalogue-head {
+  position: relative;
+  display: grid;
+  grid-template-areas: "stack";
+  justify-items: center;
+  padding-top: 84px;
+  padding-bottom: 14px;
+  text-align: center;
+}
+
+/* due classi: l'altezza esplicita deve battere il 100% del componente */
+.catalogue-head .catalogue-mark {
+  grid-area: stack;
+  width: min(46vh, 420px);
+  height: min(46vh, 420px);
+  pointer-events: none;
+}
+
+@media (max-width: 900px) {
+  .catalogue-head {
+    padding-top: 70px;
+  }
 }
 
 .catalogue-grid {
@@ -23,6 +58,11 @@
   .catalogue-grid {
     grid-template-columns: repeat(2, 1fr);
   }
+
+  .catalogue-head .catalogue-mark {
+    width: min(38vh, 300px);
+    height: min(38vh, 300px);
+  }
 }
 
 @media (max-width: 520px) {
@@ -35,12 +75,17 @@
   display: block;
 }
 
+/* LE FOTO NON SI TAGLIANO MAI. Il riquadro resta quadrato — così le
+   didascalie di una riga stanno sulla stessa linea — ma l'immagine ci sta
+   dentro intera: contain, non cover. Quindici cover su sedici sono quadrate
+   davvero e riempiono il riquadro esatto; OW01 Mode Cleaner è 2000×1937 e
+   con cover perdeva il 3% in alto e in basso. La banda che resta è fondo
+   su fondo e non si vede. */
 .catalogue-item img {
   width: 100%;
   aspect-ratio: 1;
-  object-fit: cover;
+  object-fit: contain;
   align-self: start;
-  border: 1px solid var(--hairline);
   transition: filter 0.5s cubic-bezier(0.2, 0.7, 0.2, 1);
 }
 
@@ -53,7 +98,7 @@
   justify-content: space-between;
   gap: 10px;
   margin-top: 8px;
-  font-size: 12px;
+  font-size: 11px;
   color: var(--ink-dim);
   transition: color 0.2s ease;
 }
@@ -62,7 +107,27 @@
   color: var(--ink);
 }
 
-.catalogue-caption span:last-child {
+/* catalogo + formato: affiancati finché c'è spazio. Nelle colonne strette è
+   il formato ad andare a capo sotto il catalogo — il nome non si spezza mai */
+.cc-id {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 1px 7px;
+  flex: 0 1 auto;
+  white-space: nowrap;
+  font-variant-numeric: tabular-nums;
+}
+
+/* il formato è un dato di servizio: resta sotto al catalogo di un gradino,
+   e segue il suo stesso schiarimento in hover */
+.cc-format {
+  opacity: 0.6;
+  letter-spacing: -0.02em;
+}
+
+.catalogue-caption .cc-name {
+  flex: none;
   text-align: right;
   letter-spacing: -0.02em;
 }

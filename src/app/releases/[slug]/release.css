@@ -1,151 +1,557 @@
+/* Impaginato editoriale della release: griglia a 12 colonne, gutter stretti,
+   rubriche a margine e figure a slot (il riquadro resta anche senza foto). */
+
 .release {
+  --col: repeat(12, minmax(0, 1fr));
+  --gut: 12px;
+  --pad: 20px;
+  /* scala tipografica: sommario, corpo, colofone — tre gradi netti */
+  --t-lead: clamp(13.5px, 1.08vw, 16px);
+  --t-body: clamp(11.5px, 0.88vw, 13px);
+  --t-small: clamp(9.5px, 0.72vw, 10.5px);
   min-height: 100svh;
-  padding: 0 20px 10vh;
+  padding: 0 var(--pad) 18vh;
 }
 
-.release-hero {
-  display: grid;
-  grid-template-columns: minmax(0, 58fr) minmax(0, 42fr);
-  gap: 4vw;
+.rel-rubric {
+  font-size: 10px;
+  font-weight: 400;
+  color: var(--ink-dim);
+  letter-spacing: -0.01em;
+}
+
+/* blocco pieno col numero di catalogo, lo stilema della lista in home */
+.rel-cat {
+  display: inline-block;
+  /* contenitore stretto: il pieno nero pesa già da solo */
+  padding: 0.2em 0.3em;
+  background: var(--ink);
+  color: var(--bg);
+  font-size: 9px;
+  font-weight: 300;
+  line-height: 1;
+  letter-spacing: -0.01em;
+  font-variant-numeric: tabular-nums;
+}
+
+/* ---------- testata ---------- */
+
+/* blocco centrato: riga di servizio, nome grande, artista — tutto sull'asse */
+.rel-head {
   padding-top: 92px;
+  padding-bottom: 14px;
+  border-bottom: 1px solid var(--hairline);
+  text-align: center;
+}
+
+.rel-slug {
+  display: flex;
+  justify-content: center;
+  align-items: center;
+  gap: 14px;
+  font-size: 11px;
+  color: var(--ink-dim);
+  font-variant-numeric: tabular-nums;
+}
+
+.rel-title {
+  /* il blocco è compatto: le righe piccole stanno attaccate al nome */
+  margin: 2px auto 0;
+  font-family: var(--font-display);
+  text-transform: uppercase;
+  /* lo scaleX non entra nel layout: la riga nasce stretta e lo stiramento
+     la porta esattamente a filo di colonna */
+  width: calc(100% / var(--display-stretch));
+  font-size: clamp(26px, 5.4vw, 72px);
+  font-weight: 900;
+  letter-spacing: -0.045em;
+  line-height: 0.96;
+  text-wrap: balance;
+  transform: scaleX(var(--display-stretch));
+  transform-origin: 50% 50%;
+}
+
+.rel-artist {
+  margin-top: 3px;
+  font-size: clamp(11px, 1vw, 13px);
+  font-weight: 500;
+  letter-spacing: -0.03em;
+  color: var(--ink-dim);
+}
+
+/* ---------- apertura: cover, testo a colonne, colofone ---------- */
+
+/* tre elementi su una griglia asimmetrica: la cover tiene le prime cinque
+   colonne, il testo le ultime sei e corre per tutta l'altezza, il colofone
+   si incolonna sotto la cover — a margine, fuori dal discorso */
+.rel-open {
+  margin-top: 7vh;
+  display: grid;
+  grid-template-columns: var(--col);
+  gap: var(--gut);
   align-items: start;
 }
 
-.release-art {
+.rel-cover {
+  grid-column: 1 / span 5;
+  grid-row: 1;
+}
+
+/* anche la cover d'apertura tiene il suo rapporto: niente ritaglio */
+.rel-cover img {
+  width: 100%;
+  height: auto;
+  display: block;
+}
+
+.rel-read {
+  grid-column: 7 / -1;
+  grid-row: 1 / span 2;
+}
+
+.rel-read .rel-rubric {
+  margin-bottom: 10px;
+  padding-bottom: 8px;
+  border-bottom: 1px solid var(--hairline);
+}
+
+/* sommario: unico grado grande della pagina, a bandiera e senza rientro
+   (il rientro sul primo capoverso è un errore) */
+.rel-lead {
+  /* la misura è in em: a qualunque corpo la riga resta sui 68 caratteri */
+  max-width: 29em;
+  /* il sommario è a bandiera: pretty tiene insieme la coda e non lascia
+     una riga finale corta sotto tre righe piene */
+  text-wrap: pretty;
+  margin-bottom: 1.3em;
+  font-size: var(--t-lead);
+  line-height: 1.42;
+  letter-spacing: -0.028em;
+  text-indent: 0;
+}
+
+/* colonne vere: la misura la detta la colonna, non la finestra. Il numero
+   massimo non è 2: con due colonne sole su uno schermo da 1920 la riga
+   arriva a 82 caratteri e a 2560 a 111 — column-width è un minimo, non un
+   massimo, e da sola non trattiene niente. Con 20em la riga resta fra i 48
+   e i 76 caratteri da 1181 a 3200px: 19em la terrebbe sotto i 73 ma a 1728
+   (il 16 pollici) scenderebbe a 44, e giustificato a 44 si aprono i fiumi. */
+.rel-copy {
+  columns: 20em 5;
+  column-gap: clamp(20px, 2.4vw, 36px);
+  font-size: var(--t-body);
+  line-height: 1.62;
+  letter-spacing: -0.018em;
+  text-align: justify;
+  text-justify: inter-word;
+  hyphens: auto;
+  orphans: 2;
+  widows: 2;
+}
+
+/* ritmo a rientri: niente righe bianche fra i capoversi, il rientro di
+   prima riga fa da stacco. Mai sul primo capoverso. */
+.rel-copy p {
+  margin: 0;
+  text-indent: 0;
+}
+
+.rel-copy p + p {
+  text-indent: 1.5em;
+}
+
+.rel-listen {
+  display: inline-block;
+  margin-top: 2.6vh;
+  padding-bottom: 3px;
+  border-bottom: 1px solid var(--ink);
+  font-size: 11px;
+  letter-spacing: -0.02em;
+  transition: color 0.2s ease, border-color 0.2s ease;
+}
+
+.rel-listen:hover {
+  color: var(--ink-dim);
+  border-color: var(--ink-dim);
+}
+
+/* ---------- tracklist come indice ---------- */
+
+.rel-index {
+  margin-top: 12vh;
+  text-align: center;
+}
+
+.rel-index .rel-rubric {
+  margin-bottom: 8px;
+}
+
+/* brani in linea, due righe centrate, senza filetti */
+.rel-rows {
+  grid-column: 1 / -1;
   display: flex;
   flex-direction: column;
-  gap: 12px;
+  align-items: center;
+  gap: 3px;
 }
 
-.release-art img {
-  width: 100%;
-  border: 1px solid var(--hairline);
-}
-
-.release-meta {
-  position: sticky;
-  top: 92px;
-}
-
-.release-catalog {
-  font-size: 12px;
-  color: var(--ink-dim);
-  font-variant-numeric: tabular-nums;
-}
-
-.release-title {
-  margin-top: 10px;
-  font-size: clamp(28px, 4vw, 54px);
-  font-weight: 500;
-  letter-spacing: -0.04em;
-  line-height: 1.02;
-}
-
-.release-date {
-  margin-top: 14px;
-  font-size: 13px;
-  color: var(--ink-dim);
-}
-
-.release-tracks {
-  margin-top: 5vh;
+.rel-row {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: center;
+  align-items: baseline;
+  gap: 2px clamp(12px, 1.8vw, 26px);
   list-style: none;
-  border-top: 1px solid var(--hairline);
+  /* extended come i titoli: il box nasce stretto e lo scaleX lo riapre */
+  width: calc(100% / var(--display-stretch));
+  transform: scaleX(var(--display-stretch));
+  transform-origin: 50% 50%;
 }
 
-.release-tracks li {
+.rel-row li {
   display: flex;
   align-items: baseline;
-  gap: 14px;
-  padding: 9px 0;
-  border-bottom: 1px solid var(--hairline);
-  font-size: 14px;
+  /* il numero sta attaccato al titolo: lo stacco è fra un brano e l'altro */
+  gap: 2px;
+  font-size: clamp(10px, 0.85vw, 12px);
+  letter-spacing: -0.03em;
 }
 
-.track-n {
+.t-n {
   color: var(--ink-dim);
-  font-size: 11px;
+  font-size: 0.8em;
   font-variant-numeric: tabular-nums;
 }
 
-.track-title {
-  flex: 1;
-  min-width: 0;
-}
+/* ---------- figure a slot ---------- */
 
-.track-dur {
-  color: var(--ink-dim);
-  font-size: 12px;
-  font-variant-numeric: tabular-nums;
-}
-
-.release-buy {
-  display: inline-block;
-  margin-top: 5vh;
-  padding: 10px 16px;
-  border: 1px solid var(--hairline);
-  border-radius: 999px;
-  font-size: 13px;
-  background: var(--glass);
-  transition: background 0.2s ease, border-color 0.2s ease;
-}
-
-.release-buy:hover {
-  background: rgba(232, 228, 221, 0.12);
-  border-color: rgba(232, 228, 221, 0.3);
-}
-
-.release-texts {
-  max-width: 820px;
-  margin-top: 12vh;
-}
-
-.release-about {
-  font-size: clamp(16px, 1.6vw, 21px);
-  letter-spacing: -0.02em;
-  line-height: 1.45;
-  white-space: pre-line;
-}
-
-.release-credits {
-  margin-top: 5vh;
-  font-size: 13px;
-  color: var(--ink-dim);
-  line-height: 1.6;
-  white-space: pre-line;
-}
-
-.release-gallery {
-  margin-top: 12vh;
+.rel-figures {
+  margin-top: 16vh;
   display: grid;
-  grid-template-columns: repeat(auto-fit, minmax(min(420px, 100%), 1fr));
-  gap: 12px;
+  grid-template-columns: var(--col);
+  gap: var(--gut);
 }
 
-.release-gallery img {
+.fig {
+  display: block;
+}
+
+/* fasce da due: immagini pari altezza, da bordo a bordo, divise da un filo
+   (è il gap che lascia vedere il fondo del contenitore) */
+.fig-pair {
+  grid-column: 1 / -1;
+  width: 100vw;
+  margin-inline: calc(50% - 50vw);
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  /* niente filo verticale fra le due: si accostano e basta */
+  gap: 0;
+  align-items: start;
+}
+
+.fig-pair + .fig-pair {
+  margin-top: 1px;
+}
+
+/* LE FOTO NON SI TAGLIANO MAI: ogni immagine tiene il suo rapporto e detta
+   l'altezza del riquadro. Gli artwork dei CD non sono quadrati, e forzarli
+   in un riquadro quadrato con object-fit:cover ne mangiava i bordi. */
+.fig-pair .fig-frame {
+  aspect-ratio: auto;
+  height: auto;
+  border: 0;
+}
+
+.fig-pair .fig-frame img {
+  position: static;
   width: 100%;
+  height: auto;
+  object-fit: contain;
+}
+
+/* lo slot vuoto non ha un'immagine che gli dia l'altezza: gliela diamo noi */
+.fig-pair .fig-frame.is-empty {
   aspect-ratio: 1;
-  object-fit: cover;
-  align-self: start;
+}
+
+.fig-frame {
+  position: relative;
+  aspect-ratio: var(--ratio, 1);
   border: 1px solid var(--hairline);
+  overflow: hidden;
+}
+
+.fig-frame img {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+}
+
+/* slot vuoto: campitura appena accennata e il formato previsto al centro */
+.fig-frame.is-empty {
+  display: grid;
+  place-items: center;
+  background-image: repeating-linear-gradient(
+    -45deg,
+    rgba(232, 228, 221, 0.05) 0 1px,
+    transparent 1px 9px
+  );
+}
+
+.fig-slot {
+  font-size: 10px;
+  color: var(--ink-dim);
+  font-variant-numeric: tabular-nums;
+}
+
+.fig figcaption {
+  display: flex;
+  gap: 10px;
+  margin-top: 8px;
+  font-size: 10px;
+  color: var(--ink-dim);
+}
+
+.fig figcaption i {
+  font-style: normal;
+  font-variant-numeric: tabular-nums;
+}
+
+/* ---------- colofone ---------- */
+
+/* sotto la cover, nella sua colonna: le righe di servizio che il testo
+   Bandcamp si porta in coda non sono prosa e non stanno nel discorso */
+.rel-colophon {
+  /* cinque colonne come la cover: il filetto della rubrica finisce esatto
+     sul bordo destro della foto, altrimenti i due blocchi incolonnati hanno
+     due margini destri diversi e si vede */
+  grid-column: 1 / span 5;
+  grid-row: 2;
+  margin-top: clamp(20px, 2.6vw, 38px);
+  font-size: var(--t-small);
+  line-height: 1.5;
+  letter-spacing: -0.015em;
+}
+
+.rel-colophon .rel-rubric {
+  margin-bottom: 8px;
+  padding-bottom: 7px;
+  border-bottom: 1px solid var(--hairline);
+}
+
+.col-list {
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+}
+
+/* etichetta a sinistra, valori su un'unica incolonnatura: le righe senza
+   etichetta rientrano e si allineano ai valori (rientro sospeso) */
+.col-row {
+  display: grid;
+  grid-template-columns: clamp(7.5em, 36%, 11.5em) 1fr;
+  column-gap: clamp(8px, 1vw, 14px);
+}
+
+.col-row dt {
+  grid-column: 1;
+  color: var(--ink-dim);
+  /* "Written and produced by" su due righe si spezza in parti uguali,
+     non lascia "by" orfano in fondo */
+  text-wrap: balance;
+}
+
+.col-row dd {
+  grid-column: 2;
+  margin: 0;
+}
+
+.col-imprint {
+  margin-top: 1.6em;
+  color: var(--ink-dim);
+}
+
+.col-imprint span {
+  display: block;
+}
+
+/* ---------- piede: salto alla release prima/dopo ---------- */
+
+.rel-foot {
+  margin-top: 18vh;
+  padding-top: 10px;
+  border-top: 1px solid var(--hairline);
+  display: flex;
+  justify-content: space-between;
+  gap: 20px;
+}
+
+.rel-jump {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  max-width: 46%;
+}
+
+.rel-jump--next {
+  align-items: flex-end;
+  text-align: right;
+}
+
+.rel-jump i {
+  font-style: normal;
+  font-size: 10px;
+  color: var(--ink-dim);
+  transition: color 0.2s ease;
+}
+
+.rel-jump b {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  font-size: clamp(14px, 1.6vw, 20px);
+  font-weight: 500;
+  letter-spacing: -0.03em;
+}
+
+.rel-jump:hover i {
+  color: var(--ink);
+}
+
+/* Fascia intermedia. Sotto i 1180px la colonna accanto alla cover sarebbe
+   una misura da 90 caratteri: cover e colofone restano in riga, il testo
+   passa sotto a larghezza piena, dove ci stanno tre colonne giuste.
+   La fascia è chiusa anche sotto: nel flex di telefono align-self:end
+   spingerebbe il colofone a destra. */
+@media (min-width: 901px) and (max-width: 1180px) {
+  .rel-cover {
+    grid-column: 1 / span 6;
+    grid-row: 1;
+  }
+
+  .rel-colophon {
+    grid-column: 8 / -1;
+    grid-row: 1;
+    align-self: end;
+    max-width: 38em;
+    margin-top: 0;
+  }
+
+  .rel-read {
+    grid-column: 1 / -1;
+    grid-row: 2;
+    margin-top: 7vh;
+  }
+
+  /* a 1180 tre colonne su tutta la riga fanno 76 caratteri: ne servono 4 */
+  .rel-copy {
+    columns: 20em 4;
+  }
 }
 
 @media (max-width: 900px) {
-  .release-hero {
-    grid-template-columns: 1fr;
-    gap: 28px;
+  .release {
+    --gut: 8px;
+  }
+
+  .rel-head {
     padding-top: 76px;
   }
 
-  .release-meta {
-    position: static;
+  /* la griglia si srotola: cover, testo, colofone uno sotto l'altro.
+     stretch, altrimenti in colonna i blocchi si stringono sul contenuto */
+  .rel-open {
+    display: flex;
+    flex-direction: column;
+    align-items: stretch;
   }
 
-  .release-texts {
-    margin-top: 8vh;
+  .rel-index,
+  .rel-figures {
+    display: block;
   }
 
-  .release-gallery {
-    margin-top: 8vh;
+  .rel-cover {
+    width: 100%;
+    margin: 0 0 24px;
   }
+
+  .rel-read {
+    margin-top: 0;
+  }
+
+  /* a 900px due colonne a piena riga fanno 88 caratteri: tre, non due.
+     20em e non 19: a 768 tre colonne scendono a 44 caratteri, con 20em
+     a quella misura ne restano due da 68 */
+  .rel-copy {
+    columns: 20em 3;
+  }
+
+  .rel-colophon {
+    margin-top: 7vh;
+  }
+
+  .rel-index,
+  .rel-figures {
+    margin-top: 10vh;
+  }
+
+  .rel-index ol {
+    margin-top: 10px;
+  }
+
+  .fig + .fig {
+    margin-top: 6vh;
+  }
+
+  /* su telefono la fascia diventa due immagini impilate, filo in mezzo */
+  .fig-pair {
+    grid-template-columns: 1fr;
+  }
+
+  /* niente altezza fissa nemmeno su telefono: era un ritaglio */
+  .fig-pair figcaption {
+    padding-inline: 0;
+  }
+
+  .rel-foot {
+    margin-top: 10vh;
+  }
+}
+
+/* Telefono. Qui la colonna è una sola e larga quanto lo schermo: l'unica
+   leva sulla misura è il corpo. A 11.5px la riga faceva 73 caratteri — fuori
+   forbice e pure illeggibile. Il corpo cresce col viewport e la riga resta
+   sui 65, il sommario sui 50: il salto fra i due gradi non si perde. */
+@media (max-width: 560px) {
+  .release {
+    --t-lead: clamp(15px, 4.1vw, 22px);
+    --t-body: clamp(12.5px, 3.35vw, 18px);
+    /* il colofone non dev'essere più piccolo sul telefono che sul desktop */
+    --t-small: 10.5px;
+  }
+
+  .rel-copy {
+    column-width: auto;
+    column-count: 1;
+  }
+}
+
+/* ---------- video della release ---------- */
+
+/* sulle digitali questo è l'unico media: una fascia piena, da bordo a bordo,
+   con i video uno sotto l'altro al loro rapporto naturale */
+.rel-clips {
+  margin-top: 16vh;
+  width: 100vw;
+  margin-inline: calc(50% - 50vw);
+  display: flex;
+  flex-direction: column;
+  gap: 1px;
+}
+
+.rel-clip {
+  display: block;
+  width: 100%;
+  height: auto;
 }

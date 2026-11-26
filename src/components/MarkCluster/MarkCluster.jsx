@@ -1,52 +1,52 @@
 "use client";
 
 import { useEffect, useRef } from "react";
+import path1 from "./path1.json";
 
-// Marchio OW come due ellissi in movimento continuo: le cover orbitano
-// lungo i due anelli (l'"8" del logo), più grandi davanti, più piccole
-// dietro. Hover desktop = ingrandisce + info; da mobile la rotazione
-// è guidata dallo scroll.
+// Vista ∞ = porting fedele di gaspoorf/curve-gallery (main.js) in canvas 2D:
+// la CAMERA viaggia lungo il path1 esportato da Blender (714 punti, chiuso),
+// 500 piani statici con le cover del catalogo ripetute a ciclo, sparsi con
+// offset laterale (normale XY del path) e di profondità, formati piccoli e
+// misti; quelli vicini alla camera sbocciano (falloff cubico fino a ×14).
+// Lo scroll accumula un target che la camera insegue con easing lungo.
+// In più rispetto al repo: hover = flip 3D al retro + glint + info.
 
 const config = {
-  // desktop: infinito ∞ — due anelli 3D affiancati visti di taglio
-  leftRadius: 1.0,
-  rightRadius: 1.0,
-  ringTilt: 0.6, // schiacciamento verticale dell'anello (vista di taglio)
-  perspective: 0.46, // forza della prospettiva (davanti grande, dietro piccolo)
-  maxTilt: 0.18, // rotazione max della cover lungo l'orbita (rad)
-  coverSizeDesktop: 0.2, // lato cover rispetto al raggio (vista ∞)
-  coverSizeFront: 0.3, // lato cover rispetto al raggio (vista 8 frontale)
-  hoverBoostDesktop: 1.8,
-  viewMorphSpeed: 2.6, // velocità del morph tra le viste
-  // mobile: 8 verticale, lobi rotondi
-  topRadius: 0.68,
-  bottomRadius: 1.0,
-  overlap: 0.04, // compenetrazione dei due anelli (il pinch del segno)
-  heightFill: 0.8,
-  widthFill: 0.88,
-  coverSize: 0.34, // lato base della cover rispetto al raggio maggiore
-  perRing: 24, // cover per anello (il catalogo cicla)
-  depthScaleMin: 0.9, // range scala su mobile (niente prospettiva)
-  depthScaleMax: 1.1,
-  speedTop: 0.1, // rad/s
-  speedBottom: -0.08,
-  hoverReach: 0.2, // frazione del lato minore
-  hoverBoost: 2.1,
-  spinSpeed: 2.4, // rad/s del giro 3D in hover
+  scale: 16, // il path è in unità Blender, ×16 come nel repo
+  total: 500, // piani lungo la curva (il catalogo cicla)
+  camZ: 10, // offset camera lungo Z
+  fov: 60, // camera prospettica del repo
+  focusDist: 5.5, // distanza XY alla quale i piani sbocciano
+  maxScale: 14,
+  zGate: 11, // esclude i piani troppo lontani in profondità
+  lateralRange: 1, // offset laterale ±
+  depthRange: 0.75, // offset profondità ±
+  sizeMin: 0.18,
+  sizeMax: 0.4,
+  sens: 0.8, // 0.8 di giro ogni 4 viewport di wheel (dal repo)
+  ease: 3.2, // inseguimento camera (quickTo 1s power3.out-like)
+  scaleEase: 8, // inseguimento scala dei piani (0.4s power3.out-like)
+  cruise: 1 / 110, // giri/s in idle
+  fogNear: 12,
+  fogFar: 38,
+  minDz: 0.8, // cull dietro/addosso alla camera
+  hoverBoost: 1.3,
+  swayAngle: 0.14, // ±8°: le cover dondolano, non girano mai
+  swayHover: 1.6, // in hover l'oscillazione si apre un po'
   followSpeed: 7,
-  wheelAccel: 0.004, // spinta per unità di wheel (desktop)
-  touchAccel: 0.018, // spinta per px di drag (mobile)
-  flowMaxVel: 2.2, // rad/s extra massimi
-  flowDecay: 0.93, // decadimento della spinta per frame a 60fps
   mobileBreakpoint: 900,
 };
 
-export default function MarkCluster({ releases, onHover, view = 0, visible = true }) {
+export default function MarkCluster({
+  releases,
+  extraMedia = [],
+  onHover,
+  view = 0,
+  visible = true,
+}) {
   const canvasRef = useRef(null);
   const hoverRef = useRef(onHover);
   hoverRef.current = onHover;
-  const viewRef = useRef(view);
-  viewRef.current = view;
   const visibleRef = useRef(visible);
   visibleRef.current = visible;
 
@@ -61,36 +61,157 @@ export default function MarkCluster({ releases, onHover, view = 0, visible = tru
     const reveal = { value: 0 };
     let lastHoverKey = null;
 
-    const images = releases.map((r) => {
-      const img = new Image();
-      img.src = r.coverSmall;
-      return img;
-    });
-    const backs = releases.map((r) => {
-      if (!r.backSmall) return null;
-      const img = new Image();
-      img.src = r.backSmall;
-      return img;
-    });
-
-    // due anelli: catena fitta di cover, il catalogo cicla
-    const sprites = [];
-    for (let ring = 0; ring < 2; ring++) {
-      for (let i = 0; i < config.perRing; i++) {
-        sprites.push({
-          ring,
-          idx: (i + ring * 7) % releases.length,
-          angle0: (i / config.perRing) * Math.PI * 2 + ring * (Math.PI / config.perRing),
-          boost: 0,
-          x: 0,
-          y: 0,
-          size: 0,
-          depth: 0,
-          persp: 1,
-          rot: 0,
-          spin: 0,
+    /* Nel giro non passano solo le cover. Ogni release può portarsi dietro
+       i suoi video, che entrano SUBITO DOPO la sua cover: così restano
+       vicini e si leggono come un gruppo. In coda vanno i media sciolti
+       (loopMedia), che girano e basta — niente titolo in hover, non
+       appartengono a nessun disco e non portano da nessuna parte. */
+    const tiles = [];
+    for (const r of releases) {
+      tiles.push({ kind: "image", src: r.coverSmall, release: r });
+      for (const clip of r.clips || []) {
+        // GOTCHA (25.11): su Sanity esistono clip con l'asset file VUOTO
+        // (upload mai arrivato): url null. Una tile morta non deve entrare
+        // nel giro — occupava slot del ciclo e "mancavano le cover".
+        if (!clip?.url) continue;
+        tiles.push({
+          kind: "video",
+          src: clip.url,
+          poster: clip.poster || r.coverSmall,
+          release: r,
         });
       }
+    }
+    for (const m of extraMedia) {
+      if (!m?.video && !m?.image) continue;
+      tiles.push({
+        kind: m.video ? "video" : "image",
+        src: m.video || m.image,
+        poster: m.image || null,
+        release: null, // media sciolto: in hover non compare niente
+      });
+    }
+
+    // un video è pronto solo da HAVE_CURRENT_DATA in su: prima si disegna
+    // il fermo immagine, se c'è, altrimenti si salta il piano
+    const media = tiles.map((tile) => {
+      if (tile.kind === "image") {
+        const img = new Image();
+        img.src = tile.src;
+        return { tile, img, video: null };
+      }
+      const video = document.createElement("video");
+      // l'ORDINE conta: Safari decide la policy di autoplay nell'istante in
+      // cui arriva la `src`. Se in quel momento il video non risulta gia'
+      // muto e inline, il play nasce bloccato e non si riprende piu'.
+      // La property da sola non basta: serve anche l'attributo.
+      video.muted = true;
+      video.defaultMuted = true;
+      video.setAttribute("muted", "");
+      video.playsInline = true;
+      video.setAttribute("playsinline", "");
+      video.setAttribute("webkit-playsinline", "");
+      // NIENTE autoplay: il play lo decide il gate sulla visibilita', altrimenti
+      // tornano accesi decine di decoder su una scena che non si sta guardando
+      video.loop = true;
+      video.preload = "auto";
+      // niente crossOrigin: la tela non viene mai riletta con getImageData,
+      // mentre la richiesta con CORS sul CDN puo' fallire in silenzio e
+      // lasciare il video fermo sul poster (stessa scelta fatta per le cover)
+      video.src = tile.src;
+      // autoplay robusto: se la scena era gia' visibile quando il file
+      // arriva, il play parte da qui (il gate su `visible` scatta solo al
+      // CAMBIO di stato e un video lento restava fermo sul poster).
+      // Piu' eventi perche' a seconda del browser ne arriva solo uno.
+      const wake = () => {
+        if (lastVideoState && video.paused) video.play().catch(() => {});
+      };
+      for (const ev of ["loadeddata", "canplay", "canplaythrough", "suspend"]) {
+        video.addEventListener(ev, wake);
+      }
+      let img = null;
+      if (tile.poster) {
+        img = new Image();
+        img.src = tile.poster;
+      }
+      return { tile, img, video };
+    });
+
+    const hasVideo = media.some((m) => m.video);
+    let lastVideoState = null;
+    let videoRetry = 0;
+
+    // path1 scalato; 714 punti densi → interpolazione lineare sul poligono chiuso
+    const pts = path1.map(([x, y, z]) => [
+      x * config.scale,
+      y * config.scale,
+      z * config.scale,
+    ]);
+    const N = pts.length;
+
+    function pointAt(t) {
+      const ft = (((t % 1) + 1) % 1) * N;
+      const i = Math.floor(ft) % N;
+      const j = (i + 1) % N;
+      const f = ft - Math.floor(ft);
+      const a = pts[i];
+      const b = pts[j];
+      return {
+        x: a[0] + (b[0] - a[0]) * f,
+        y: a[1] + (b[1] - a[1]) * f,
+        z: a[2] + (b[2] - a[2]) * f,
+      };
+    }
+
+    // normale XY del path (come getCurveFrame del repo: nx=-ty, ny=tx)
+    function normalAt(t) {
+      const p0 = pointAt(t);
+      const p1 = pointAt(t + 1 / N);
+      const tx = p1.x - p0.x;
+      const ty = p1.y - p0.y;
+      const len = Math.hypot(tx, ty) || 1;
+      return { nx: -ty / len, ny: tx / len };
+    }
+
+    let curveLength = 0;
+    for (let i = 0; i < N; i++) {
+      const a = pts[i];
+      const b = pts[(i + 1) % N];
+      curveLength += Math.hypot(b[0] - a[0], b[1] - a[1], b[2] - a[2]);
+    }
+    const focusTGate = (config.focusDist * 1.5) / curveLength;
+
+    // rand deterministico per piano (niente Math.random a ogni mount)
+    const rand = (i, salt) => {
+      const v = Math.sin(i * 127.1 + salt * 311.7) * 43758.5453;
+      return v - Math.floor(v);
+    };
+
+    // 500 piani statici lungo la curva, cover ripetute a ciclo
+    const sprites = [];
+    for (let i = 0; i < config.total; i++) {
+      const t = i / config.total;
+      const p = pointAt(t);
+      const { nx, ny } = normalAt(t);
+      const lat = (rand(i, 1) * 2 - 1) * config.lateralRange;
+      sprites.push({
+        idx: (i * 7) % tiles.length,
+        t,
+        wx: p.x + nx * lat,
+        wy: p.y + ny * lat,
+        wz: p.z + (rand(i, 2) * 2 - 1) * config.depthRange,
+        size: config.sizeMin + rand(i, 3) * (config.sizeMax - config.sizeMin),
+        scale: 1,
+        boost: 0,
+        spin: 0,
+        phase: rand(i, 4) * Math.PI * 2,
+        swaySpeed: 0.5 + rand(i, 5) * 0.45,
+        x: 0,
+        y: 0,
+        px: 0,
+        dz: 1,
+        dist3: 0,
+      });
     }
 
     function resize() {
@@ -101,12 +222,21 @@ export default function MarkCluster({ releases, onHover, view = 0, visible = tru
       isMobile = window.innerWidth < config.mobileBreakpoint;
     }
 
+    // scroll: accumula un target, la camera lo insegue (SENSITIVITY dal repo)
+    let targetT = 0;
+    let camT = 0;
+
+    function onWheel(e) {
+      if (!visibleRef.current) return;
+      targetT += e.deltaY * (config.sens / (window.innerHeight * 4));
+    }
+
     function onPointerMove(e) {
       if (e.pointerType === "touch") {
-        // da mobile il drag verticale fa girare gli anelli
         if (visibleRef.current && mouse.touchY !== undefined) {
           const dy = e.clientY - mouse.touchY;
-          if (Math.abs(dy) < 60) flowVel += dy * config.touchAccel;
+          if (Math.abs(dy) < 60)
+            targetT += dy * (config.sens / (window.innerHeight * 2));
         }
         mouse.touchY = e.clientY;
         return;
@@ -120,38 +250,23 @@ export default function MarkCluster({ releases, onHover, view = 0, visible = tru
       mouse.touchY = undefined;
     }
 
-    function onWheel(e) {
-      if (!visibleRef.current) return;
-      flowVel += e.deltaY * config.wheelAccel;
-    }
-
     function onPointerLeave() {
       mouse.seen = false;
     }
 
     let last = performance.now();
-    const start = last;
-
-    // wheel/drag danno spinta all'orbita, che poi torna in crociera
-    let flowVel = 0;
-    let flowAngle = 0;
-
-    // switch tra le due viste (0 = 8 frontale, 1 = ∞ 3D), guidato dalla UI
-    let viewP = viewRef.current;
-    let viewMix = 0;
 
     function frame(now) {
       if (disposed) return;
       raf = requestAnimationFrame(frame);
       const dt = Math.min((now - last) / 1000, 0.05);
       last = now;
-      const t = (now - start) / 1000;
 
       const vw = canvas.clientWidth;
       const vh = canvas.clientHeight;
       const unit = Math.min(vw, vh);
+      const f = vh * 0.866; // focale per fov 60
 
-      // posizione mouse relativa al canvas, ricalcolata (resta giusta dopo lo scroll)
       if (mouse.seen) {
         const rect = canvas.getBoundingClientRect();
         mouse.x = mouse.clientX - rect.left;
@@ -163,106 +278,78 @@ export default function MarkCluster({ releases, onHover, view = 0, visible = tru
       }
 
       reveal.value = Math.min(reveal.value + dt / 1.2, 1);
-      const intro = 1 - Math.pow(1 - reveal.value, 3); // ease-out cubico
+      const intro = 1 - Math.pow(1 - reveal.value, 3);
 
-      flowVel = Math.max(-config.flowMaxVel, Math.min(config.flowMaxVel, flowVel));
-      flowVel *= Math.pow(config.flowDecay, dt * 60);
-      flowAngle += flowVel * dt;
-
-      // mobile: 8 verticale fisso. desktop: switch tra 8 frontale e ∞ 3D di
-      // taglio — la figura ruota nello spazio tra le due viste.
-      let r0, r1, c0x, c0y, c1x, c1y, ry0, ry1, perspAmt, tiltAmt, sizeF;
-      if (isMobile) {
-        const gapRel =
-          (config.topRadius + config.bottomRadius) * (1 - config.overlap);
-        const totalHRel = gapRel + config.topRadius + config.bottomRadius;
-        const totalWRel = 2 * Math.max(config.topRadius, config.bottomRadius);
-        const fit = Math.min(
-          (vh * config.heightFill) / totalHRel,
-          (vw * config.widthFill) / totalWRel,
-        );
-        r0 = fit * config.topRadius;
-        r1 = fit * config.bottomRadius;
-        ry0 = r0;
-        ry1 = r1;
-        c0x = vw / 2;
-        c1x = vw / 2;
-        const gap = fit * gapRel;
-        c0y = vh / 2 - gap / 2;
-        c1y = vh / 2 + gap / 2;
-        perspAmt = 0;
-        tiltAmt = 0;
-        sizeF = config.coverSize;
-      } else {
-        viewP += (viewRef.current - viewP) * Math.min(dt * config.viewMorphSpeed, 1);
-        const p = viewP < 0.001 ? 0 : viewP > 0.999 ? 1 : viewP;
-        viewMix = p;
-
-        // vista A: 8 frontale, lobi uguali
-        const fitF = Math.min(
-          (vh * config.heightFill) / (2 + 2 * (1 - config.overlap)),
-          (vw * config.widthFill) / 2,
-        );
-        const gapF = 2 * fitF * (1 - config.overlap);
-
-        // vista B: ∞ 3D di taglio
-        const gapRelO =
-          (config.leftRadius + config.rightRadius) * (1 - config.overlap);
-        const totalWRelO = gapRelO + config.leftRadius + config.rightRadius;
-        const totalHRelO =
-          2 * Math.max(config.leftRadius, config.rightRadius) * config.ringTilt;
-        const fitO = Math.min(
-          (vw * config.widthFill) / totalWRelO,
-          (vh * config.heightFill) / totalHRelO,
-        );
-        const gapO = fitO * gapRelO;
-
-        const mix = (a, b) => a + (b - a) * p;
-        r0 = mix(fitF, fitO * config.leftRadius);
-        r1 = mix(fitF, fitO * config.rightRadius);
-        ry0 = mix(fitF, fitO * config.leftRadius * config.ringTilt);
-        ry1 = mix(fitF, fitO * config.rightRadius * config.ringTilt);
-        c0x = mix(vw / 2, vw / 2 - gapO / 2);
-        c1x = mix(vw / 2, vw / 2 + gapO / 2);
-        c0y = mix(vh / 2 - gapF / 2, vh / 2);
-        c1y = mix(vh / 2 + gapF / 2, vh / 2);
-        perspAmt = config.perspective * p;
-        tiltAmt = config.maxTilt * p;
-        sizeF = mix(config.coverSizeFront, config.coverSizeDesktop);
+      // i video girano solo mentre questa scena è davvero a schermo: fuori
+      // sono decine di decoder accesi per niente
+      if (hasVideo && visibleRef.current !== lastVideoState) {
+        lastVideoState = visibleRef.current;
+        for (const m of media) {
+          if (!m.video) continue;
+          if (lastVideoState) m.video.play().catch(() => {});
+          else m.video.pause();
+        }
+      }
+      // ...e un richiamo ogni mezzo secondo finche' la scena e' a schermo:
+      // il gate sopra scatta SOLO al cambio di stato, quindi un video che si
+      // era impuntato (play rifiutato, decoder sospeso, rete lenta) restava
+      // fermo sul poster per sempre. Costa un giro su pochi elementi.
+      if (hasVideo && lastVideoState) {
+        videoRetry += dt;
+        if (videoRetry > 0.5) {
+          videoRetry = 0;
+          for (const m of media) {
+            if (m.video && m.video.paused) m.video.play().catch(() => {});
+          }
+        }
       }
 
-      const base = Math.max(r0, r1) * sizeF * intro;
-      const boostMax = isMobile ? config.hoverBoost : config.hoverBoostDesktop;
-      const reach = unit * config.hoverReach;
-      const active = !isMobile && mouse.inside && mouse.y <= vh;
+      // crociera lenta + inseguimento easato del target
+      if (visibleRef.current) targetT += dt * config.cruise;
+      camT += (targetT - camT) * (1 - Math.exp(-dt * config.ease));
 
+      // inversione come nel repo: scroll giù = avanti lungo la curva
+      const t = (((1 - camT) % 1) + 1) % 1;
+      const cam = pointAt(t);
+      const cz = cam.z + config.camZ;
+
+      const active = !isMobile && mouse.inside;
       let hovered = null;
       let hoveredDist = Infinity;
       let frontmost = null;
 
       for (const s of sprites) {
-        const first = s.ring === 0;
-        const speed = first ? config.speedTop : config.speedBottom;
-        const a = s.angle0 + t * speed + flowAngle * Math.sign(speed);
-        const rx = first ? r0 : r1;
-        const ry = first ? ry0 : ry1;
-        const ringCx = first ? c0x : c1x;
-        const ringCy = first ? c0y : c1y;
+        const dz = cz - s.wz;
+        s.dz = dz;
+        if (dz < config.minDz) {
+          s.px = 0;
+          continue;
+        }
+        const k = f / dz;
+        s.x = vw / 2 + (s.wx - cam.x) * k;
+        s.y = vh / 2 - (s.wy - cam.y) * k;
 
-        // orbita 3D: z = sin(a) spinge verso l'osservatore
-        const z = Math.sin(a);
-        s.x = ringCx + Math.cos(a) * rx;
-        s.y = ringCy + z * ry;
-        s.depth = (z + 1) / 2; // 1 = davanti
-        s.persp = isMobile ? 1 : 1 / (1 - z * perspAmt);
-        s.rot = isMobile ? 0 : Math.cos(a) * tiltAmt * (first ? 1 : -1);
+        // fuoco come nel repo: vicino lungo il path + in XY + dentro il gate z
+        let dtp = Math.abs(s.t - t);
+        if (dtp > 0.5) dtp = 1 - dtp;
+        const dx = cam.x - s.wx;
+        const dy = cam.y - s.wy;
+        const distXY = Math.hypot(dx, dy);
+        const inZone =
+          dtp < focusTGate && Math.abs(dz) < config.zGate && distXY < config.focusDist;
+        const fo = inZone ? 1 - distXY / config.focusDist : 0;
+        const targetScale = 1 + fo * fo * fo * (config.maxScale - 1);
+        s.scale += (targetScale - s.scale) * Math.min(dt * config.scaleEase, 1);
 
+        s.px = s.size * s.scale * k;
+        s.dist3 = Math.hypot(distXY, dz);
+
+        // hover solo sui piani già a fuoco
         let targetBoost = 0;
-        if (active) {
+        if (active && s.scale > 2) {
           const d = Math.hypot(s.x - mouse.x, s.y - mouse.y);
-          if (d < reach) {
-            const n = 1 - (d / reach) * (d / reach);
-            targetBoost = n * n;
+          if (d < s.px / 2 + unit * 0.04) {
+            targetBoost = 1;
             if (d < hoveredDist) {
               hoveredDist = d;
               hovered = s;
@@ -271,71 +358,93 @@ export default function MarkCluster({ releases, onHover, view = 0, visible = tru
         }
         s.boost += (targetBoost - s.boost) * Math.min(dt * config.followSpeed, 1);
 
-        // in hover la cover gira in 3D sull'asse verticale (fronte/retro)
-        if (s.boost > 0.45) {
-          s.spin += dt * config.spinSpeed;
-        } else {
-          const settled = Math.round(s.spin / (Math.PI * 2)) * Math.PI * 2;
-          s.spin += (settled - s.spin) * Math.min(dt * 6, 1);
-        }
+        // le cover non girano mai: oscillano appena sull'asse verticale,
+        // ognuna con la sua fase perché non respirino all'unisono
+        s.phase += dt * s.swaySpeed;
+        s.spin =
+          Math.sin(s.phase) * config.swayAngle * (1 + s.boost * config.swayHover);
 
-        const depthScale = isMobile
-          ? config.depthScaleMin + (config.depthScaleMax - config.depthScaleMin) * s.depth
-          : s.persp;
-        s.size = base * depthScale * (1 + s.boost * (boostMax - 1));
-
-        if (!frontmost || s.depth > frontmost.depth) frontmost = s;
+        if (!frontmost || s.scale > frontmost.scale) frontmost = s;
       }
 
       ctx.clearRect(0, 0, vw, vh);
 
-      // dietro prima, davanti dopo; il boost hover vince sulla profondità
+      // lontano prima, vicino dopo; fuoco e hover vincono sulla profondità
       const order = [...sprites].sort(
-        (p, q) => p.depth + p.boost * 2 - (q.depth + q.boost * 2),
+        (a, b) => b.dz - a.dz + (a.scale - b.scale) * 0.6 + (a.boost - b.boost) * 100,
       );
 
       for (const s of order) {
-        const front = images[s.idx];
-        if (!front.complete || !front.naturalWidth) continue;
-        const depthDim = 0.32 + 0.68 * s.depth;
-        const dim = isMobile
-          ? 0.85 + 0.15 * s.depth
-          : 0.92 + (depthDim - 0.92) * viewMix;
-        ctx.globalAlpha = Math.min(dim * intro + s.boost * 0.6, 1);
+        if (s.px < 2) continue;
+        const slot = media[s.idx];
+        // il video si disegna appena ha un fotogramma; prima tocca al fermo
+        // immagine, e se non c'è nemmeno quello il piano salta il suo turno
+        const front =
+          slot.video && slot.video.readyState >= 2
+            ? slot.video
+            : slot.img && slot.img.complete && slot.img.naturalWidth
+              ? slot.img
+              : null;
+        if (!front) continue;
+        if (
+          s.x + s.px / 2 < -40 ||
+          s.x - s.px / 2 > vw + 40 ||
+          s.y + s.px / 2 < -40 ||
+          s.y - s.px / 2 > vh + 40
+        )
+          continue;
 
-        const cos = Math.cos(s.spin);
-        const showBack = cos < 0;
-        const back = backs[s.idx];
-        const img = showBack && back?.complete && back.naturalWidth ? back : front;
-        const w = s.size * Math.max(Math.abs(cos), 0.06);
+        // velo di profondità (la "fog" del repo, ma verso il nero)
+        const fog = Math.max(
+          0.1,
+          Math.min(1, 1 - (s.dist3 - config.fogNear) / (config.fogFar - config.fogNear)),
+        );
+        ctx.globalAlpha = Math.min(fog * intro + s.boost * 0.5, 1);
+
+        const size = s.px * (1 + s.boost * (config.hoverBoost - 1));
+        // FORMATO NATIVO, mai tagliato ne' schiacciato (25.11): i video
+        // sono verticali — il piano si adatta all'aspect del media dentro
+        // il box `size` (verticale: altezza piena, larghezza in proporzione)
+        const mw = front.videoWidth || front.naturalWidth || 1;
+        const mh = front.videoHeight || front.naturalHeight || 1;
+        const ar = mw / Math.max(mh, 1);
+        const bw = ar >= 1 ? size : size * ar;
+        const bh = ar >= 1 ? size / ar : size;
+        // il dondolio non arriva mai al profilo: il coseno resta positivo
+        const w = bw * Math.cos(s.spin);
 
         ctx.save();
         ctx.translate(s.x, s.y);
-        ctx.rotate(s.rot * (1 - s.boost)); // in hover la cover si raddrizza
-        if (showBack && img === front) ctx.scale(-1, 1); // niente retro: fronte specchiato
-        ctx.drawImage(img, -w / 2, -s.size / 2, w, s.size);
+        ctx.drawImage(front, -w / 2, -bh / 2, w, bh);
 
-        // glint da vetro mentre gira
-        const glint = Math.abs(Math.sin(s.spin)) * s.boost;
+        // glint da vetro, segue il dondolio
+        const glint = Math.abs(Math.sin(s.phase)) * s.boost;
         if (glint > 0.03) {
-          const g = ctx.createLinearGradient(-w / 2, -s.size / 2, w / 2, s.size / 2);
+          const g = ctx.createLinearGradient(-w / 2, -bh / 2, w / 2, bh / 2);
           g.addColorStop(0.35, "rgba(255,255,255,0)");
           g.addColorStop(0.5, `rgba(255,255,255,${0.38 * glint})`);
           g.addColorStop(0.65, "rgba(255,255,255,0)");
           ctx.fillStyle = g;
-          ctx.fillRect(-w / 2, -s.size / 2, w, s.size);
+          ctx.fillRect(-w / 2, -bh / 2, w, bh);
         }
         ctx.restore();
       }
       ctx.globalAlpha = 1;
 
-      // info: hover su desktop, cover frontale su mobile
-      const target =
-        visibleRef.current ? (active ? hovered : isMobile ? frontmost : null) : null;
-      const key = target && (!active || target.boost > 0.15) ? target.idx : null;
+      // info: hover su desktop, piano a fuoco su mobile
+      const mobileFocus = frontmost && frontmost.scale > 3 ? frontmost : null;
+      const target = visibleRef.current
+        ? active
+          ? hovered
+          : isMobile
+            ? mobileFocus
+            : null
+        : null;
+      // i media sciolti non hanno una release: su di loro non compare nulla
+      const key = target ? target.idx : null;
       if (key !== lastHoverKey) {
         lastHoverKey = key;
-        hoverRef.current?.(key === null ? null : releases[key]);
+        hoverRef.current?.(key === null ? null : tiles[key].release);
       }
     }
 
@@ -343,13 +452,23 @@ export default function MarkCluster({ releases, onHover, view = 0, visible = tru
     raf = requestAnimationFrame(frame);
     window.addEventListener("resize", resize);
     window.addEventListener("pointermove", onPointerMove, { passive: true });
+    window.addEventListener("pointerup", onPointerEnd, { passive: true });
+    window.addEventListener("wheel", onWheel, { passive: true });
     document.documentElement.addEventListener("pointerleave", onPointerLeave);
 
     return () => {
       disposed = true;
       cancelAnimationFrame(raf);
+      for (const m of media) {
+        if (!m.video) continue;
+        m.video.pause();
+        m.video.removeAttribute("src");
+        m.video.load();
+      }
       window.removeEventListener("resize", resize);
       window.removeEventListener("pointermove", onPointerMove);
+      window.removeEventListener("pointerup", onPointerEnd);
+      window.removeEventListener("wheel", onWheel);
       document.documentElement.removeEventListener("pointerleave", onPointerLeave);
     };
   }, [releases]);

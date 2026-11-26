@@ -22,6 +22,41 @@
   cursor: grabbing;
 }
 
+/* vignettatura ai lati, storta: due tende nere inclinate in senso opposto,
+   così la lista non finisce su un taglio dritto ma sembra sbordare nel buio */
+.list-scene::before,
+.list-scene::after {
+  content: "";
+  position: absolute;
+  top: -12%;
+  bottom: -12%;
+  width: 26vw;
+  z-index: 110;
+  pointer-events: none;
+}
+
+.list-scene::before {
+  left: 0;
+  transform: skewX(-7deg) translateX(-14%);
+  background: linear-gradient(
+    90deg,
+    var(--bg) 0%,
+    rgba(11, 10, 9, 0.88) 38%,
+    rgba(11, 10, 9, 0) 100%
+  );
+}
+
+.list-scene::after {
+  right: 0;
+  transform: skewX(6deg) translateX(14%);
+  background: linear-gradient(
+    270deg,
+    var(--bg) 0%,
+    rgba(11, 10, 9, 0.9) 42%,
+    rgba(11, 10, 9, 0) 100%
+  );
+}
+
 .list-track {
   --disc: min(58vh, 54vw);
   display: flex;
@@ -38,7 +73,9 @@
   flex: none;
   width: var(--disc);
   aspect-ratio: 1;
-  margin-right: calc(var(--disc) * -0.2);
+  /* il layout di partenza le faceva accavallare del 20%: con la prospettiva
+     e le scale diverse diventavano scontri. Ora stanno larghe. */
+  margin-right: calc(var(--disc) * 0.06);
   will-change: transform;
   -webkit-tap-highlight-color: transparent;
 }
@@ -47,27 +84,64 @@
   margin-right: 0;
 }
 
-/* lastra glass quadrata, come nel resto del sito */
+/* lastra con spessore vero: --thick è la semi-altezza del bordo, le due
+   facce stanno a ±--thick e i quattro fianchi le cuciono */
 .plate {
+  --thick: 2.5px;
   position: absolute;
   inset: 0;
   display: block;
-  border-radius: 5px;
+  transform-style: preserve-3d;
+  filter: drop-shadow(0 30px 56px rgba(0, 0, 0, 0.6));
+}
+
+.plate-spin {
+  position: absolute;
+  inset: 0;
+  transform-style: preserve-3d;
+}
+
+/* la rotazione NON è un'animazione CSS: dondolo e giro in hover sono due
+   stati della stessa, e scambiarsi i keyframes faceva ripartire l'angolo da
+   zero a ogni passaggio del mouse (lo scatto). L'angolo lo calcola il loop
+   in ReleaseSlider e lo scrive qui come transform. */
+
+/* vetro: bordo che prende luce in alto e si spegne sotto, più il filo
+   luminoso sui fianchi — è quello che fa sembrare una lastra e non una foto */
+.plate-face {
+  position: absolute;
+  inset: 0;
   overflow: hidden;
+  border-radius: 4px;
   background: #141311;
   border: 1px solid rgba(240, 237, 230, 0.3);
+  backface-visibility: hidden;
+  -webkit-backface-visibility: hidden;
+}
+
+.plate-face::before {
+  content: "";
+  position: absolute;
+  inset: 0;
+  border-radius: inherit;
+  pointer-events: none;
+  z-index: 2;
   box-shadow:
-    0 34px 80px rgba(0, 0, 0, 0.55),
-    0 6px 18px rgba(0, 0, 0, 0.4),
-    inset 0 1px 0 rgba(255, 255, 255, 0.35);
-  transition: transform 0.5s cubic-bezier(0.2, 0.7, 0.2, 1);
+    inset 0 1px 0 rgba(255, 255, 255, 0.45),
+    inset 1px 0 0 rgba(255, 255, 255, 0.16),
+    inset -1px 0 0 rgba(255, 255, 255, 0.1),
+    inset 0 -1px 0 rgba(255, 255, 255, 0.07);
 }
 
-.disc-item:hover .plate {
-  transform: scale(1.02);
+.plate-front {
+  transform: translateZ(var(--thick));
 }
 
-.plate img {
+.plate-back {
+  transform: rotateY(180deg) translateZ(var(--thick));
+}
+
+.plate-face img {
   position: absolute;
   inset: 0;
   width: 100%;
@@ -75,17 +149,101 @@
   object-fit: cover;
 }
 
+/* retro tipografico per chi non ha una foto del dorso */
+.plate-back-print {
+  position: absolute;
+  inset: 0;
+  display: flex;
+  flex-direction: column;
+  justify-content: space-between;
+  padding: 9%;
+  background: #e8e4dd;
+  color: #15130f;
+}
+
+.plate-back-print b {
+  font-size: 11px;
+  font-weight: 400;
+  color: #6f6a60;
+  font-variant-numeric: tabular-nums;
+}
+
+.plate-back-print i {
+  font-style: normal;
+  font-size: clamp(13px, 1.5vw, 19px);
+  font-weight: 500;
+  letter-spacing: -0.03em;
+  line-height: 1.15;
+}
+
+/* i quattro fianchi: ruotati di 90° e spinti al bordo */
+.plate-edge {
+  position: absolute;
+  background: linear-gradient(
+    180deg,
+    rgba(228, 224, 216, 0.55),
+    rgba(118, 114, 107, 0.6) 55%,
+    rgba(206, 202, 195, 0.5)
+  );
+}
+
+.plate-edge--l,
+.plate-edge--r {
+  top: 0;
+  bottom: 0;
+  width: calc(var(--thick) * 2);
+}
+
+.plate-edge--l {
+  left: calc(var(--thick) * -1);
+  transform: rotateY(90deg);
+}
+
+.plate-edge--r {
+  right: calc(var(--thick) * -1);
+  transform: rotateY(-90deg);
+}
+
+.plate-edge--t,
+.plate-edge--b {
+  left: 0;
+  right: 0;
+  height: calc(var(--thick) * 2);
+}
+
+.plate-edge--t {
+  top: calc(var(--thick) * -1);
+  transform: rotateX(90deg);
+}
+
+.plate-edge--b {
+  bottom: calc(var(--thick) * -1);
+  transform: rotateX(-90deg);
+}
+
 /* luce fissa che batte sul vetro dall'alto */
+/* gloss fisso in alto + riflesso obliquo che attraversa la lastra */
 .plate-gloss {
   position: absolute;
   inset: 0;
   pointer-events: none;
-  background: linear-gradient(
-    172deg,
-    rgba(255, 255, 255, 0.16),
-    rgba(255, 255, 255, 0.04) 28%,
-    rgba(255, 255, 255, 0) 46%
-  );
+  z-index: 1;
+  background:
+    linear-gradient(
+      172deg,
+      rgba(255, 255, 255, 0.16),
+      rgba(255, 255, 255, 0.04) 28%,
+      rgba(255, 255, 255, 0) 46%
+    ),
+    linear-gradient(
+      104deg,
+      rgba(255, 255, 255, 0) 32%,
+      rgba(255, 255, 255, 0.14) 46%,
+      rgba(255, 255, 255, 0.26) 50%,
+      rgba(255, 255, 255, 0.08) 55%,
+      rgba(255, 255, 255, 0) 68%
+    );
+  mix-blend-mode: screen;
 }
 
 /* info del disco a fuoco, centrate in alto */
@@ -94,7 +252,7 @@
   left: 50%;
   top: 60px;
   transform: translateX(-50%);
-  width: min(560px, 86vw);
+  width: min(760px, 90vw);
   text-align: center;
   z-index: 120;
   pointer-events: none;
@@ -113,24 +271,102 @@
 }
 
 .li-title {
-  font-size: clamp(26px, 3.4vw, 46px);
-  font-weight: 500;
-  letter-spacing: -0.045em;
-  line-height: 1.02;
-  margin: 0 0 8px;
+  font-family: var(--font-display);
+  text-transform: uppercase;
+  font-size: clamp(17px, 2.2vw, 30px);
+  font-weight: 900;
+  /* kern piu stretto sui titoli, richiesta 25.11 */
+  letter-spacing: -0.055em;
+  line-height: 1.1;
+  margin: 0;
+  transform: scaleX(var(--display-stretch));
+  transform-origin: 50% 50%;
+}
+
+/* catalogo: blocco pieno squadrato prima del titolo, attaccato a destra al nome */
+.li-cat {
+  display: inline-block;
+  vertical-align: top;
+  margin-right: 0;
+  /* niente controscala: eredita lo stretch del titolo → extended, ma light */
+  font-family: var(--font-text);
+  /* misure in em del titolo: il tag parte esattamente dal cap top del nome */
+  font-size: 0.3em;
+  margin-top: 0.78em; /* 0.234em del titolo / 0.3 */
+  font-weight: 300;
+  letter-spacing: -0.02em;
+  line-height: 1;
+  color: var(--bg);
+  background: var(--ink);
+  /* contenitore stretto: il pieno nero pesa già da solo */
+  padding: 0.2em 0.3em;
+  font-variant-numeric: tabular-nums;
+}
+
+/* artista/anno: colonnina a fianco al nome, a destra, giustificata a sinistra
+   (dentro il titolo scalato, controscalata) */
+.li-side {
+  display: inline-flex;
+  flex-direction: column;
+  justify-content: space-between;
+  align-items: flex-start;
+  text-align: left;
+  vertical-align: top;
+  /* artista al cap top, anno in baseline: metriche Arial Black misurate */
+  height: 0.716em;
+  margin-top: 0.234em;
+  margin-left: 0.35em;
+  transform: scaleX(calc(1 / var(--display-stretch)));
+  transform-origin: 0 50%;
+  text-transform: none;
+  letter-spacing: -0.02em;
 }
 
 .li-artist {
-  font-size: 13px;
-  letter-spacing: -0.02em;
-  margin: 0;
+  font-size: 12px;
+  font-family: var(--font-text);
+  font-weight: 700;
+  line-height: 1;
+  /* anche l'artista extended: ri-stira dentro la colonnina controscalata */
+  transform: scaleX(var(--display-stretch));
+  transform-origin: 0 50%;
 }
 
-.li-meta {
-  margin: 3px 0 0;
-  font-size: 11px;
+/* anno + formato sulla stessa riga, in fondo alla colonnina */
+.li-foot {
+  display: flex;
+  align-items: baseline;
+  gap: 0.55em;
+  white-space: nowrap;
+}
+
+.li-year {
+  font-size: 10px;
+  font-family: var(--font-text);
+  font-weight: 700;
+  line-height: 1;
   color: var(--ink-dim);
   font-variant-numeric: tabular-nums;
+}
+
+/* Formato: un dato di servizio, e si comporta come tale — in coda all'anno,
+   spento, senza campitura. Il blocco pieno invertito è la firma del numero
+   di catalogo e dev'essere uno solo per scheda: con due, il più piccolo
+   vince lo stesso perché il pieno urla, e sul telefono .li-cat scende a
+   6.8px (è in em del titolo) mentre il formato restava fisso a 8 — il tag
+   del formato diventava il più grosso dei due. Stessa misura e stesso
+   schiarimento del catalogo in /releases. */
+.li-fmt {
+  font-size: 9px;
+  font-family: var(--font-text);
+  font-weight: 400;
+  line-height: 1;
+  letter-spacing: -0.02em;
+  color: var(--ink-dim);
+  opacity: 0.72;
+  /* extended come l'anno: ri-stira dentro la colonnina controscalata */
+  transform: scaleX(var(--display-stretch));
+  transform-origin: 0 50%;
 }
 
 @media (max-width: 900px) {
@@ -139,7 +375,7 @@
   }
 
   .li-title {
-    font-size: 26px;
+    font-size: 17px;
   }
 }
 

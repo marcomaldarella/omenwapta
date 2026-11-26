@@ -7,6 +7,7 @@ export default async function sitemap() {
   return [
     { url: BASE, changeFrequency: "weekly", priority: 1 },
     { url: `${BASE}/releases`, changeFrequency: "weekly", priority: 0.9 },
+    { url: `${BASE}/events`, changeFrequency: "weekly", priority: 0.8 },
     ...slugs.map((slug) => ({
       url: `${BASE}/releases/${slug}`,
       changeFrequency: "monthly",
