@@ -1,0 +1,436 @@
+// ===========================================================================
+//  PAINT — il Canvas di Ichor di A|V: la pittura che si muove.
+//
+//  E' una simulazione vera in ping-pong, non un effetto: pigmento avvettato
+//  da una corrente, che sbava (bleed), svanisce (decay) e si ASCIUGA in un
+//  secondo strato che accumula i massimi e resta per minuti sotto il bagnato.
+//  Le pennellate sono capsule con setole, deposte da un sistema di colpi su
+//  CPU (20 slot, vita 10-26 frame, il carico d'inchiostro che si esaurisce).
+//
+//  Dal sorgente di A|V, tali e quali:
+//  - la corrente: DUE ottave di curl noise analitico (.0045 e .0014) — e'
+//    il ramo che A|V usa quando il solver non c'e', e a scala di sfondo e'
+//    indistinguibile dal solver da 25 passate;
+//  - la miscela: sqrt(c*P)*1.08, la media geometrica. E' LA riga della lava:
+//    un mix lineare attraversa la corda dell'RGB e fa plastica, la media ci
+//    passa sotto e un rosso su un arancio da' sangue, non fango;
+//  - l'asciugatura: dry = mix(dry*fade, max(dry*fade, wet*.85), dt*.25*mem),
+//    il max accumula, la pittura nuova non puo' scurire quella asciutta;
+//  - il dry-brush: la soglia delle setole sale quando il colpo finisce
+//    l'inchiostro, e il tratto si sfrangia in righe invece di sfumare;
+//  - fin3(): l'igiene NaN su ogni scrittura in feedback. Senza, un solo NaN
+//    in un half-float diventa una macchia nera permanente.
+//
+//  Qui niente audio: il kick e' un impulso ogni ~2.1 s con jitter, le bande
+//  sono oscillatori lenti incommensurabili. La dream mode e' il mouse: il suo
+//  tratto trascina la corrente e deposita una sbavatura (vedi draw()).
+// ===========================================================================
+
+const MAXS = 20; // slot di pennellate vivi
+
+const VS = `#version 300 es
+void main() {
+  vec2 p = vec2(float(gl_VertexID & 1), float((gl_VertexID >> 1) & 1)) * 4.0 - 1.0;
+  gl_Position = vec4(p, 0.0, 1.0);
+}`;
+
+const SIM = `#version 300 es
+precision highp float;
+
+uniform sampler2D uWet;
+uniform sampler2D uDry;
+uniform vec2 uRes;
+uniform float uT;
+uniform float uDt;
+uniform vec2 uE;        // il marchio, in uv
+uniform float uCur;     // corrente
+uniform float uBleed;
+uniform float uDecay;
+uniform float uPulse;   // la spinta radiale (il "bass" sintetico)
+uniform float uDrift;   // la deriva rotante (il "mid")
+uniform float uRate;    // asciugatura: quanto il dry insegue il wet
+uniform float uFade;    // asciugatura: quanto il dry svanisce
+uniform float uBr;      // setole
+uniform float uWet2;    // quanto la miscela e' bagnata (media geometrica)
+uniform vec4 uMs;       // il tratto del mouse: xy pos, zw pos precedente (uv)
+uniform float uMsAmp;
+
+// pennellate: capsula + AABB + tipo/secchezza
+uniform vec4 uS[${MAXS}];   // x,y origine; z,w delta (uv)
+uniform vec4 uSC[${MAXS}];  // colore rgb + alpha (0 = slot vuoto)
+uniform vec4 uSB[${MAXS}];  // AABB
+uniform float uSW[${MAXS}]; // mezza larghezza
+uniform vec2 uSK[${MAXS}];  // (tipo, secchezza)
+
+layout(location = 0) out vec4 o;
+layout(location = 1) out vec4 o2;
+
+const vec3 W3 = vec3(0.2126, 0.7152, 0.0722);
+
+// esponente tutto a 1 => Inf o NaN => zero. Branch-free: un NaN in un
+// ping-pong half-float e' per sempre.
+vec3 fin3(vec3 v) {
+  uvec3 b = floatBitsToUint(v) & 0x7f800000u;
+  return vec3(b.x == 0x7f800000u ? 0.0 : v.x,
+              b.y == 0x7f800000u ? 0.0 : v.y,
+              b.z == 0x7f800000u ? 0.0 : v.z);
+}
+
+float hh(vec2 p) { return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453); }
+
+float vn(vec2 p) {
+  vec2 i = floor(p), f = fract(p);
+  f = f * f * (3.0 - 2.0 * f);
+  return mix(mix(hh(i), hh(i + vec2(1, 0)), f.x),
+             mix(hh(i + vec2(0, 1)), hh(i + vec2(1, 1)), f.x), f.y);
+}
+
+// curl del value noise: piega, non comprime
+vec2 curl(vec2 p) {
+  float e = 0.75;
+  float n1 = vn(p + vec2(0.0, e)), n2 = vn(p - vec2(0.0, e));
+  float n3 = vn(p + vec2(e, 0.0)), n4 = vn(p - vec2(e, 0.0));
+  return vec2(n1 - n2, n4 - n3) / (2.0 * e);
+}
+
+void main() {
+  vec2 uv = gl_FragCoord.xy / uRes;
+  vec2 asp = vec2(uRes.x / uRes.y, 1.0);
+
+  // --- la corrente: le due ottave di A|V, piu' la spinta dell'entita' ----
+  vec2 v = curl(uv * asp * 2.2 + vec2(uT * 0.021, uT * 0.013) * uCur) * 0.0045 * uCur
+         + curl(uv * asp * 6.0 + vec2(-uT * 0.04, uT * 0.03) * uCur) * 0.0014 * uCur;
+  vec2 d = (uv - uE) * asp;
+  float r = length(d) + 1e-3;
+  v += d / r * uPulse * 0.004 / (1.0 + r * 4.0);
+  float wa = uT * 0.03;
+  v += vec2(cos(wa), sin(wa)) * uDrift * 0.0015;
+
+  // --- la dream mode: il tratto del mouse trascina la corrente ----------
+  if (uMsAmp > 0.0001) {
+    vec2 a = uMs.zw, b = uMs.xy, ab = (b - a) * asp;
+    float L2 = dot(ab, ab);
+    float h = L2 > 0.0 ? clamp(dot((uv - a) * asp, ab) / L2, 0.0, 1.0) : 0.0;
+    vec2 q = (uv - a) * asp - ab * h;
+    v += (b - a) * exp(-dot(q, q) / 0.003) * uMsAmp;
+  }
+
+  // --- avvezione + bleed + decadimento -----------------------------------
+  vec2 src = uv - v / asp * uDt * 60.0;
+  vec4 c = texture(uWet, src);
+  vec2 px = 1.0 / uRes;
+  vec4 nb = (texture(uWet, src + vec2(px.x, 0.0)) + texture(uWet, src - vec2(px.x, 0.0))
+           + texture(uWet, src + vec2(0.0, px.y)) + texture(uWet, src - vec2(0.0, px.y))) * 0.25;
+  c = mix(c, nb, min(0.92, uBleed));
+  c.rgb *= uDecay;
+
+  // --- le pennellate ------------------------------------------------------
+  for (int i = 0; i < ${MAXS}; i++) {
+    if (uSC[i].a <= 0.0 ||
+        uv.x < uSB[i].x || uv.y < uSB[i].y || uv.x > uSB[i].z || uv.y > uSB[i].w) continue;
+    vec4 s = uS[i];
+    float w = uSW[i];
+    float L = max(length(s.zw), 1e-4);
+    vec2 nd = s.zw / L;
+    vec2 q = (uv - s.xy) * asp;
+    float al = dot(q, nd), ac = dot(q, vec2(-nd.y, nd.x));
+    float dd = abs(ac) / w;
+    float ty = uSK[i].x, dry = uSK[i].y;
+    float cap = smoothstep(-w * 0.7, 0.0, al) * smoothstep(L + w * 0.7, L, al);
+    if (cap <= 0.0 || dd > 4.0) continue;
+    if (ty > 1.5) {
+      // velatura: mezza copertura, schiarisce senza coprire
+      float m = exp(-dd * dd * 1.1) * cap * uSC[i].a * 0.5;
+      c.rgb = mix(c.rgb, mix(c.rgb, uSC[i].rgb, 0.5) + uSC[i].rgb * 0.15, m);
+      continue;
+    }
+    float m = exp(-dd * dd * 3.5) * cap;
+    if (ty > 0.5) {
+      // sbavatura: tira la pittura che sta dietro al colpo
+      vec4 pull = texture(uWet, uv - nd / asp * w * 1.3);
+      c.rgb = mix(c.rgb, pull.rgb * 1.01 + uSC[i].rgb * 0.04, clamp(m * 0.9, 0.0, 1.0));
+      continue;
+    }
+    // deposito con setole: la soglia sale quando il colpo e' a secco,
+    // e il tratto si rompe in righe di pelo invece di sfumare
+    float along = dot(uv * asp, nd);
+    float b1 = vn(vec2(ac / w * 9.0 + float(i) * 7.3, along * 7.0));
+    float b2 = vn(vec2(ac / w * 23.0, along * 19.0 + float(i)));
+    float bb = b1 * 0.65 + b2 * 0.35;
+    float mask = smoothstep(0.12 + dry * 0.55, 0.4 + dry * 0.5, bb);
+    m *= mix(1.0, mask, uBr);
+    float e = clamp(dot(c.rgb, W3) * 5.0, 0.0, 1.0);
+    vec3 P = uSC[i].rgb;
+    // la media geometrica: e' questa riga a fare la lava
+    vec3 mixd = mix(P, sqrt(max(c.rgb * P, 0.0)) * 1.08, e * uWet2);
+    c.rgb = mix(c.rgb, mixd, clamp(m * uSC[i].a, 0.0, 1.0));
+  }
+
+  o = vec4(fin3(c.rgb), 1.0);
+
+  // --- l'asciugatura: il max accumula, il fade dimentica -----------------
+  vec3 dr = texture(uDry, uv).rgb * uFade;
+  o2 = vec4(fin3(mix(dr, max(dr, c.rgb * 0.85), uRate)), 1.0);
+}
+`;
+
+function compile(gl, fsSrc) {
+  const pr = gl.createProgram();
+  for (const [type, src] of [
+    [gl.VERTEX_SHADER, VS],
+    [gl.FRAGMENT_SHADER, fsSrc],
+  ]) {
+    const sh = gl.createShader(type);
+    gl.shaderSource(sh, src);
+    gl.compileShader(sh);
+    if (!gl.getShaderParameter(sh, gl.COMPILE_STATUS)) {
+      console.warn("paint: " + gl.getShaderInfoLog(sh));
+      return null;
+    }
+    gl.attachShader(pr, sh);
+  }
+  gl.linkProgram(pr);
+  if (!gl.getProgramParameter(pr, gl.LINK_STATUS)) {
+    console.warn("paint: " + gl.getProgramInfoLog(pr));
+    return null;
+  }
+  return pr;
+}
+
+export function createPaint(gl, options) {
+  const cfg = options.config;
+  const half = options.halfFloat;
+  const stops = options.stops; // le 4 fermate della palette (da pigmentStops)
+
+  const prog = compile(gl, SIM);
+  if (!prog) return null;
+  const vao = gl.createVertexArray();
+
+  const U = {};
+  for (const n of [
+    "uWet", "uDry", "uRes", "uT", "uDt", "uE", "uCur", "uBleed", "uDecay",
+    "uPulse", "uDrift", "uRate", "uFade", "uBr", "uWet2", "uMs", "uMsAmp",
+  ])
+    U[n] = gl.getUniformLocation(prog, n);
+  const uS = [], uSC = [], uSB = [], uSW = [], uSK = [];
+  for (let i = 0; i < MAXS; i++) {
+    uS.push(gl.getUniformLocation(prog, `uS[${i}]`));
+    uSC.push(gl.getUniformLocation(prog, `uSC[${i}]`));
+    uSB.push(gl.getUniformLocation(prog, `uSB[${i}]`));
+    uSW.push(gl.getUniformLocation(prog, `uSW[${i}]`));
+    uSK.push(gl.getUniformLocation(prog, `uSK[${i}]`));
+  }
+
+  let pair = null; // due set {wet, dry, fb} in ping-pong
+  let size = { width: 0, height: 0 };
+
+  const mkTex = (w, h) => {
+    const t = gl.createTexture();
+    gl.bindTexture(gl.TEXTURE_2D, t);
+    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.LINEAR);
+    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, gl.LINEAR);
+    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE);
+    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE);
+    if (half) gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA16F, w, h, 0, gl.RGBA, gl.HALF_FLOAT, null);
+    else gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA8, w, h, 0, gl.RGBA, gl.UNSIGNED_BYTE, null);
+    return t;
+  };
+
+  function makeTargets(w, h) {
+    dispose_targets();
+    pair = [0, 1].map(() => {
+      const wet = mkTex(w, h), dry = mkTex(w, h);
+      const fb = gl.createFramebuffer();
+      gl.bindFramebuffer(gl.FRAMEBUFFER, fb);
+      gl.framebufferTexture2D(gl.FRAMEBUFFER, gl.COLOR_ATTACHMENT0, gl.TEXTURE_2D, wet, 0);
+      gl.framebufferTexture2D(gl.FRAMEBUFFER, gl.COLOR_ATTACHMENT1, gl.TEXTURE_2D, dry, 0);
+      gl.drawBuffers([gl.COLOR_ATTACHMENT0, gl.COLOR_ATTACHMENT1]);
+      return { wet, dry, fb };
+    });
+    gl.bindFramebuffer(gl.FRAMEBUFFER, null);
+    size = { width: w, height: h };
+    warm = false;
+  }
+
+  function dispose_targets() {
+    if (!pair) return;
+    for (const p of pair) {
+      gl.deleteTexture(p.wet);
+      gl.deleteTexture(p.dry);
+      gl.deleteFramebuffer(p.fb);
+    }
+    pair = null;
+  }
+
+  // ---------------------------------------------------------------------
+  //  Le pennellate su CPU: 20 slot, il capo del colpo cammina un arco, il
+  //  carico d'inchiostro cresce e si esaurisce (e' il carico a fare la
+  //  differenza fra un tratto e una striscia). I colori sono le 4 fermate
+  //  della palette coi pesi di A|V: 35% la piu' scura, 45% la media, 20% la
+  //  chiara, e Accent ruba probabilita' alla fermata satura.
+  // ---------------------------------------------------------------------
+  const strokes = [];
+  let acc = 0;
+  let nextKick = 2.0;
+
+  function pickColor() {
+    const ac = (cfg.accent ?? 0.35) * 0.5;
+    const r = Math.random();
+    const s =
+      r < ac ? stops[2] : r < ac + 0.35 * (1 - ac) ? stops[0] : r < ac + 0.8 * (1 - ac) ? stops[1] : stops[3];
+    const j = 0.85 + Math.random() * 0.3;
+    return [Math.min(1, s[0] * j), Math.min(1, s[1] * j), Math.min(1, s[2] * j)];
+  }
+
+  function spawn(x, y, an, ty) {
+    if (strokes.length >= MAXS) return;
+    const rr = Math.random();
+    strokes.push({
+      x, y, an,
+      ty,
+      cv: (Math.random() < 0.5 ? -1 : 1) * (0.8 + Math.random() * 1.2),
+      L: 0.08 + 0.3 * rr * rr,
+      w: 0.012 + 0.04 * Math.random() * Math.random(),
+      life: (10 + Math.random() * 16) / 60,
+      age: 0,
+      col: pickColor(),
+      hx: x, hy: y, // il capo al frame precedente
+    });
+  }
+
+  function tick(dt, t) {
+    // il ritmo di A|V senza musica: la portata base piu' un "kick" ogni
+    // ~2.1 s con jitter, che butta dentro 1-2 colpi
+    acc += (0.9 + (cfg.rate ?? 1) * 2.4) * dt;
+    if (t > nextKick) {
+      nextKick = t + 1.8 + Math.random() * 0.8;
+      acc += 1 + Math.random() * 1.5;
+    }
+    while (acc >= 1) {
+      acc -= 1;
+      const nearE = Math.random() < 0.6;
+      const ex = 0.5, ey = 0.5;
+      const x = nearE ? ex + (Math.random() - 0.5) * 0.5 : Math.random();
+      const y = nearE ? ey + (Math.random() - 0.5) * 0.5 : Math.random();
+      const r = Math.random();
+      spawn(x, y, Math.random() * 6.2832, r < 0.7 ? 0 : r < 0.9 ? 1 : 2);
+    }
+    for (let i = strokes.length - 1; i >= 0; i--) {
+      const s = strokes[i];
+      s.age += dt;
+      if (s.age >= s.life) strokes.splice(i, 1);
+    }
+  }
+
+  function uploadStrokes() {
+    for (let i = 0; i < MAXS; i++) {
+      const s = strokes[i];
+      if (!s) {
+        gl.uniform4f(uSC[i], 0, 0, 0, 0);
+        continue;
+      }
+      const p = Math.min(1, s.age / s.life);
+      const ea = 1 - Math.pow(1 - p, 1.6);
+      const a = s.an + s.cv * ea * 0.5;
+      const hx = s.x + Math.cos(a) * s.L * ea;
+      const hy = s.y + Math.sin(a) * s.L * ea;
+      const load = Math.pow(1 - p, 0.8) * Math.pow(Math.sin(Math.PI * Math.min(1, p * 1.15)), 0.35);
+      const w = s.w * (1 + 0.4 * load);
+      // la capsula: dal capo del frame scorso a quello nuovo, allungata
+      // indietro di w/2 perche' i frame si saldino senza perline
+      let dx = hx - s.hx, dy = hy - s.hy;
+      const dl = Math.hypot(dx, dy) || 1e-4;
+      const ox = s.hx - (dx / dl) * w * 0.5;
+      const oy = s.hy - (dy / dl) * w * 0.5;
+      dx = hx - ox; dy = hy - oy;
+      const pad = w * 4.05;
+      gl.uniform4f(uS[i], ox, oy, dx, dy);
+      gl.uniform4f(uSC[i], s.col[0], s.col[1], s.col[2], Math.min(1, 0.95 * load + 0.12));
+      gl.uniform4f(uSB[i],
+        Math.min(ox, hx) - pad, Math.min(oy, hy) - pad,
+        Math.max(ox, hx) + pad, Math.max(oy, hy) + pad);
+      gl.uniform1f(uSW[i], w);
+      gl.uniform2f(uSK[i], s.ty, 1 - load);
+      s.hx = hx; s.hy = hy;
+    }
+  }
+
+  let warm = false;
+
+  function stepOnce(dt, t, mouse) {
+    const [read, write] = pair;
+    tick(dt, t);
+    gl.bindFramebuffer(gl.FRAMEBUFFER, write.fb);
+    gl.viewport(0, 0, size.width, size.height);
+    gl.useProgram(prog);
+    gl.activeTexture(gl.TEXTURE0);
+    gl.bindTexture(gl.TEXTURE_2D, read.wet);
+    gl.activeTexture(gl.TEXTURE1);
+    gl.bindTexture(gl.TEXTURE_2D, read.dry);
+    gl.uniform1i(U.uWet, 0);
+    gl.uniform1i(U.uDry, 1);
+    gl.uniform2f(U.uRes, size.width, size.height);
+    gl.uniform1f(U.uT, t);
+    gl.uniform1f(U.uDt, dt);
+    gl.uniform2f(U.uE, 0.5, 0.5);
+    const vis = cfg.viscosity ?? 0.45;
+    gl.uniform1f(U.uCur, (cfg.current ?? 0.4) * 1.6 * (1 - vis * 0.7));
+    gl.uniform1f(U.uBleed, (cfg.bleed ?? 0.62) * 0.5 * (1 - vis * 0.5));
+    gl.uniform1f(U.uDecay, Math.exp(-dt / (5 + vis * 25)));
+    // il "bass" senza musica: una base che respira + l'impulso del kick
+    const pulse = 0.35 + 0.3 * Math.sin(t * 0.23) + Math.exp(-5 * Math.max(0, t - (nextKick - 2.6))) * 0.5;
+    gl.uniform1f(U.uPulse, pulse * (cfg.push ?? 1));
+    gl.uniform1f(U.uDrift, 0.4 * (cfg.push ?? 1));
+    const mm = cfg.memory ?? 0.4;
+    gl.uniform1f(U.uRate, Math.min(1, dt * 0.25 * mm * 2.5));
+    gl.uniform1f(U.uFade, Math.exp(-dt / (15 + mm * 150)));
+    gl.uniform1f(U.uBr, cfg.bristle ?? 0.55);
+    gl.uniform1f(U.uWet2, 0.55 + 0.45 * (1 - vis));
+    if (mouse) {
+      gl.uniform4f(U.uMs, mouse.x, mouse.y, mouse.px, mouse.py);
+      gl.uniform1f(U.uMsAmp, mouse.amp);
+    } else {
+      gl.uniform1f(U.uMsAmp, 0);
+    }
+    uploadStrokes();
+    gl.bindVertexArray(vao);
+    gl.drawArrays(gl.TRIANGLES, 0, 3);
+    gl.bindVertexArray(null);
+    pair = [write, read];
+  }
+
+  return {
+    get wet() { return pair && pair[0].wet; },
+    get dry() { return pair && pair[0].dry; },
+    resize(w, h) {
+      const sw = Math.max(1, Math.round(w * (cfg.scale ?? 0.55)));
+      const sh = Math.max(1, Math.round(h * (cfg.scale ?? 0.55)));
+      if (pair && sw === size.width && sh === size.height) return;
+      makeTargets(sw, sh);
+    },
+    draw(dt, t, mouse) {
+      if (!pair || !cfg.enabled) return;
+      // il pre-roll: senza, i primi secondi sono tela nera. 90 passi a
+      // 1/30 s portano la pittura a regime PRIMA del primo frame visibile.
+      if (!warm) {
+        warm = true;
+        for (let i = 0; i < 90; i++) stepOnce(1 / 30, t - (90 - i) / 30, null);
+      }
+      // dt chiuso in [0.004, 0.05]: un cambio tab da 10 minuti, con
+      // exp(-dt/tau), cancellerebbe la tela in un colpo solo
+      stepOnce(Math.min(0.05, Math.max(0.004, dt)), t, mouse);
+      // il display legge wet su 4 e dry su 5
+      gl.activeTexture(gl.TEXTURE4);
+      gl.bindTexture(gl.TEXTURE_2D, pair[0].wet);
+      gl.activeTexture(gl.TEXTURE5);
+      gl.bindTexture(gl.TEXTURE_2D, pair[0].dry);
+      gl.activeTexture(gl.TEXTURE0);
+      gl.bindFramebuffer(gl.FRAMEBUFFER, null);
+    },
+    dispose() {
+      dispose_targets();
+      gl.deleteProgram(prog);
+      gl.deleteVertexArray(vao);
+    },
+  };
+}

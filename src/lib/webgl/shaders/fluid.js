@@ -12,6 +12,13 @@ uniform float uDecay;
 uniform float uPressureDecay;
 uniform float uStopDecay;
 
+// il marchio imprime turbolenza nel fluido che gli sta dietro
+uniform sampler2D uLogoMask;
+uniform float uLogoFlow; // 0 = spento
+uniform vec2 uLogoCenter; // px del buffer fluido
+uniform float uLogoSize; // lato del quadrato del marchio, px del buffer
+uniform float uTime;
+
 out vec4 outColor;
 
 vec4 fluid(vec2 p) {
@@ -56,6 +63,37 @@ void main() {
 
   me.xy *= uDecay;
   me.z *= uPressureDecay;
+
+  // turbolenza stampata dalla sagoma del marchio: il gradiente della maschera
+  // dà il bordo, la sua tangente fa girare il fluido lungo il profilo
+  if (uLogoFlow > 0.001) {
+    vec2 rel = (U - uLogoCenter) / uLogoSize + 0.5;
+    if (rel.x > 0.0 && rel.x < 1.0 && rel.y > 0.0 && rel.y < 1.0) {
+      // il dominio sfuma ai bordi: tagliato netto, stampa un rettangolo
+      // nel fluido appena le perturbazioni si accumulano
+      vec2 fade = smoothstep(0.0, 0.22, rel) * (1.0 - smoothstep(0.78, 1.0, rel));
+      float window = fade.x * fade.y;
+      float flow = uLogoFlow * window;
+      vec2 uv = vec2(rel.x, 1.0 - rel.y); // la texture ha la y al contrario
+      float d = 1.6 / uLogoSize;
+      float gx = texture(uLogoMask, uv + vec2(d, 0.0)).r
+               - texture(uLogoMask, uv - vec2(d, 0.0)).r;
+      float gy = texture(uLogoMask, uv - vec2(0.0, d)).r
+               - texture(uLogoMask, uv + vec2(0.0, d)).r;
+      vec2 grad = vec2(gx, gy);
+      float edge = length(grad);
+      if (edge > 0.002) {
+        vec2 tangent = vec2(-grad.y, grad.x);
+        // il verso si inverte lentamente: il fluido non scorre mai uguale
+        float swirl = sin(uTime * 0.37 + rel.y * 7.0) * 0.6 + 0.4;
+        me.xy += flow * (tangent * swirl + grad * 0.22);
+        me.w += flow * edge * 4.0;
+      }
+      // dentro la sagoma il campo si gonfia appena, come aria calda
+      float inside = texture(uLogoMask, uv).r;
+      me.z += flow * inside * 0.004 * sin(uTime * 0.6 + rel.x * 5.0);
+    }
+  }
 
   if (uMouseActive > 0.0) {
     vec2 position = uMouse.xy;
