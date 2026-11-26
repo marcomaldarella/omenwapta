@@ -1,0 +1,72 @@
+.mark-solid {
+  position: relative;
+  width: 100%;
+  height: 100%;
+  opacity: 0;
+  /* niente dissolvenza d'ingresso (26.11, richiesta di Marco): appena il
+     raymarcher ha il suo primo fotogramma, il marchio c'e' */
+}
+
+.mark-solid.is-ready {
+  opacity: 1;
+}
+
+.mark-solid canvas {
+  display: block;
+  width: 100%;
+  height: 100%;
+}
+
+/* IL BUIO DA CUI NASCE L'OGGETTO.
+   Misurato sulla fotografia di riferimento: il 78% del quadro e' NERO PIENO
+   (mediana 0, angoli 0/1) e il soggetto e' l'unica cosa illuminata. Senza
+   questo, il marchio stava sopra il fluido dello sfondo — grigio medio, cioe'
+   lo stesso valore della pietra: due cose allo stesso tono non sono un
+   soggetto su un fondo, sono un collage, ed e' meta' della lettura "cheap".
+
+   Non e' una maschera sul marchio (quella gli mangerebbe le punte): e' uno
+   SFONDO che sta DIETRO al canvas — il canvas e' trasparente, quindi il velo
+   spegne il fluido senza toccare un pixel della pietra.
+
+   Prende TUTTO LO SCHERMO, non il riquadro del marchio: a inset -18% si vedeva
+   il rettangolo del box, con gli angoli dello schermo piu' chiari del centro,
+   cioe' esattamente il collage che si voleva togliere. Non puo' essere
+   position:fixed perche' .hero-monolith ha una transform (la parallasse della
+   deriva) e li' dentro il fixed si aggancia all'antenato trasformato: quindi si
+   allarga il box, e -150% di un quadrato da 97vh copre il viewport su qualunque
+   formato ragionevole. Agli angoli estremi resta un soffio di scena, non un
+   bordo. */
+.mark-solid::before {
+  content: "";
+  position: absolute;
+  inset: -150%;
+  z-index: -1;
+  /* LA SCENA SI DEVE INTRAVEDERE, e qui c'era un errore di geometria.
+     Le percentuali del gradiente si riferiscono all'ELEMENTO, che con inset
+     -150% e' tre volte e mezzo il box: `50% 50% at 50% 41%` dava un raggio di
+     1746px col centro a 136px dal bordo alto dello schermo — cioe' tutto il
+     viewport cadeva dentro il nucleo quasi opaco, e infatti gli angoli
+     misuravano 0.6 su 255 contro i 15-35 che il fondo ha davvero da mostrare.
+
+     Quindi: raggio in unita' VERE (120vh, poco piu' della semidiagonale dello
+     schermo) e centro riportato sul marchio — il box occupa dal 37.5% al 62.5%
+     dell'elemento, e il soggetto sta al 41% del box, da cui 47.75%.
+     Attorno al soggetto il nero resta pieno (li' il contrasto non si negozia),
+     agli angoli passa circa il 60% del fondo. */
+  background: radial-gradient(
+    120vh 120vh at 50% 47.75%,
+    #000 0%,
+    #000 28%,
+    rgba(0, 0, 0, 0.94) 42%,
+    rgba(0, 0, 0, 0.8) 56%,
+    rgba(0, 0, 0, 0.6) 72%,
+    rgba(0, 0, 0, 0.38) 100%
+  );
+  pointer-events: none;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .mark-solid {
+    transition: none;
+  }
+}
