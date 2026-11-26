@@ -1,0 +1,37 @@
+/* lab oggetti: una stanza scura e basta, il canvas occupa tutto */
+.objects {
+  position: fixed;
+  inset: 0;
+  background: #060607;
+  overflow: hidden;
+}
+
+.objects__stage {
+  position: absolute;
+  inset: 0;
+}
+
+.objects__stage canvas {
+  display: block;
+  width: 100%;
+  height: 100%;
+}
+
+/* unica UI ammessa: il micro-label in alto a sinistra, sentence case,
+   tracking mai positivo */
+.objects__label {
+  position: absolute;
+  top: 18px;
+  left: 20px;
+  font-family: "Helvetica Neue", Helvetica, Arial, sans-serif;
+  font-size: 11px;
+  letter-spacing: -0.01em;
+  line-height: 1.5;
+  color: #8f8a82;
+  user-select: none;
+  z-index: 2;
+}
+
+/* la dissolvenza d'ingresso del canvas vive nel loop JS (rAF), NON in una
+   transition CSS: sotto virtual-time (screenshot headless) la transition
+   viene congelata a metà e lo screenshot esce buio a caso */
