@@ -415,7 +415,60 @@ export default function MarkCluster({
 
         ctx.save();
         ctx.translate(s.x, s.y);
+
+        // ---- SPESSORE ------------------------------------------------------
+        // I piani erano fogli: larghezza che si accorcia col dondolio e
+        // nient'altro, quindi a tre quarti sparivano in una riga. Un oggetto
+        // ha un FIANCO, e il fianco e' largo esattamente quanto il seno di
+        // quello che la faccia perde col coseno — e' la stessa rotazione
+        // vista dall'altro lato. Si disegna PRIMA, dal lato verso cui il
+        // piano si gira, cosi' la faccia gli si appoggia sopra.
+        const sp = Math.sin(s.spin);
+        const T = Math.max(0.6, bw * 0.03);
+        const side = Math.abs(sp) * T;
+        if (side > 0.7) {
+          const dir = sp >= 0 ? 1 : -1;
+          const x0 = dir > 0 ? w / 2 : -w / 2 - side;
+          const gs = ctx.createLinearGradient(x0, 0, x0 + side, 0);
+          // il fianco non e' una tinta: raccoglie luce sullo spigolo e
+          // rientra in ombra verso il fondo
+          gs.addColorStop(0, `rgba(188,184,176,${0.5 * fog})`);
+          gs.addColorStop(0.35, `rgba(96,93,89,${0.52 * fog})`);
+          gs.addColorStop(1, `rgba(18,17,16,${0.6 * fog})`);
+          ctx.fillStyle = gs;
+          // un filo di rastremazione in alto: il fianco di un oggetto visto
+          // dall'alto non e' un rettangolo perfetto
+          const taper = bh * 0.012 * Math.abs(sp);
+          ctx.beginPath();
+          ctx.moveTo(x0, -bh / 2 + taper);
+          ctx.lineTo(x0 + side, -bh / 2);
+          ctx.lineTo(x0 + side, bh / 2);
+          ctx.lineTo(x0, bh / 2 - taper);
+          ctx.closePath();
+          ctx.fill();
+        }
+
         ctx.drawImage(front, -w / 2, -bh / 2, w, bh);
+
+        // ---- VETRO ---------------------------------------------------------
+        // Una lastra sopra la stampa: non un riflesso disegnato, ma le tre
+        // cose che fanno il vetro — la luce che scivola lungo l'inclinazione,
+        // lo spigolo che la raccoglie in una riga netta, e il bordo che
+        // rientra in ombra. Tutto legato al dondolio, quindi vive.
+        if (size > 26) {
+          const tilt = Math.sin(s.phase) * 0.5 + 0.5;
+          const gv = ctx.createLinearGradient(-w / 2, -bh / 2, w / 2 + w * 0.3, bh / 2);
+          gv.addColorStop(0, `rgba(255,255,255,${0.1 * fog})`);
+          gv.addColorStop(Math.max(0.08, 0.52 * tilt), "rgba(255,255,255,0)");
+          gv.addColorStop(1, `rgba(255,255,255,${0.045 * fog})`);
+          ctx.fillStyle = gv;
+          ctx.fillRect(-w / 2, -bh / 2, w, bh);
+          // lo spigolo che prende luce: dal lato OPPOSTO al fianco, cioe'
+          // quello che si sta girando verso di noi
+          const lead = sp >= 0 ? -w / 2 : w / 2 - Math.max(0.6, w * 0.006);
+          ctx.fillStyle = `rgba(255,255,255,${0.2 * fog})`;
+          ctx.fillRect(lead, -bh / 2, Math.max(0.6, w * 0.006), bh);
+        }
 
         // glint da vetro, segue il dondolio
         const glint = Math.abs(Math.sin(s.phase)) * s.boost;

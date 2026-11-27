@@ -141,7 +141,7 @@ export default function ReleaseTerrain({ releases, visible = true, exiting = fal
         // Cache-Control immutable; cambiare la URL e' l'unico modo di
         // scavalcarle senza chiedere a mano uno svuotamento cache
         const t = texLoader.load(
-          `/api/cover?v=2&u=${encodeURIComponent(`${r.cover}?w=${size}&h=${size}&fit=crop&auto=format`)}`,
+          `/api/cover?v=3&u=${encodeURIComponent(`${r.cover}?w=${size}&h=${size}&fit=crop&auto=format`)}`,
         );
         t.colorSpace = THREE.SRGBColorSpace;
         t.anisotropy = 4;
@@ -247,12 +247,21 @@ export default function ReleaseTerrain({ releases, visible = true, exiting = fal
       const pan = { x: 0, y: 0 };
       let suolo = { A: ground, B: ground, e: 0, dk: GMETA.dk, exp: 1 };
       const hAt = (g, ux, uz) => g.Ha(ux, uz, 4.65) + g.Mc(ux, uz) - g.h0;
+      // la collina che nasconde la coda dell'anello (owRidgeH nel GLSL):
+      // alta 2.6 unita' al centro del cerchio, zero prima della mensola
+      const RIDGE = 2.6;
+      const ridgeAt = (x, z) => {
+        const r = Math.hypot(x, z + ARC_R);
+        const t = Math.min(1, Math.max(0, r / (ARC_R - 4)));
+        const k = 1 - t * t * (3 - 2 * t);
+        return k * RIDGE;
+      };
       const landHeight = (x, z) => {
         const ux = x * UVK + pan.x;
         const uz = z * UVK + pan.y;
         const a = hAt(suolo.A, ux, uz);
         const h = suolo.e ? a + (hAt(suolo.B, ux, uz) - a) * suolo.e : a;
-        return h * relief(x, z) * AV_UNIT;
+        return h * relief(x, z) * AV_UNIT + ridgeAt(x, z);
       };
 
       // 120x90 con passo fitto (0.21 unita'): a 190x120/320 il passo era
@@ -293,6 +302,7 @@ export default function ReleaseTerrain({ releases, visible = true, exiting = fal
           uArcR: { value: ARC_R },
           uShelfIn: { value: SHELF_IN },
           uShelfOut: { value: SHELF_OUT },
+          uRidge: { value: RIDGE },
           uTint: { value: new THREE.Vector3(...AV.TINT) },
           uHaze: { value: new THREE.Vector3(...AV.HAZE) },
           uAcc: { value: new THREE.Vector3(...AV.ACC) },
@@ -311,7 +321,7 @@ export default function ReleaseTerrain({ releases, visible = true, exiting = fal
           // pietra e' antracite (.4) e il livello va rifatto: 0.12*.95/.4.
           // 27.11: ancora troppo cupo di suo — il quadro e' quasi tutto
           // terreno e a 0.285 restava una lastra scura. 0.42.
-          uA: { value: 0.36 },
+          uA: { value: 0.26 },
           uWd: { value: new THREE.Vector2(0, 0) },
         },
       ]);
@@ -522,7 +532,7 @@ export default function ReleaseTerrain({ releases, visible = true, exiting = fal
           // pietra e' antracite (.4) e il livello va rifatto: 0.12*.95/.4.
           // 27.11: ancora troppo cupo di suo — il quadro e' quasi tutto
           // terreno e a 0.285 restava una lastra scura. 0.42.
-          uA: { value: 0.36 },
+          uA: { value: 0.26 },
           uInvProj: { value: new THREE.Matrix4() },
           uInvView: { value: new THREE.Matrix4() },
         },
@@ -708,7 +718,7 @@ export default function ReleaseTerrain({ releases, visible = true, exiting = fal
         if (!r.back) return paperDark;
         if (backCache.has(r.slug)) return backCache.get(r.slug);
         const t = texLoader.load(
-          `/api/cover?v=2&u=${encodeURIComponent(`${r.back}?w=1200&h=1200&fit=crop&auto=format`)}`,
+          `/api/cover?v=3&u=${encodeURIComponent(`${r.back}?w=1200&h=1200&fit=crop&auto=format`)}`,
         );
         t.colorSpace = THREE.SRGBColorSpace;
         t.anisotropy = 4;
@@ -836,12 +846,10 @@ export default function ReleaseTerrain({ releases, visible = true, exiting = fal
           shell.castShadow = !coarse;
           g.add(shell);
           // cerniera: i dentelli bianchi sul fianco sinistro del case
-          const hingeMat = new THREE.MeshStandardMaterial({ color: 0xd9dde0, roughness: 0.4 });
-          for (const hy of [-0.3, 0.3]) {
-            const hinge = new THREE.Mesh(new THREE.BoxGeometry(0.035, 0.22, 0.075), hingeMat);
-            hinge.position.set(-P / 2 + 0.018, Y + hy, 0);
-            g.add(hinge);
-          }
+          // NIENTE CERNIERE (27.11, Marco: "i nostri digipack sono di
+          // plastica"). Erano due tasselli chiari sul dorso, e su una
+          // custodia di plastica nera leggevano come cuciture appiccicate:
+          // un jewel case ha un dorso liscio, il suo segno e' il riflesso.
           item.parts = {};
                 } else {
           // digitale: una stampa sottile, niente supporto
@@ -1062,6 +1070,10 @@ export default function ReleaseTerrain({ releases, visible = true, exiting = fal
           // ginocchio scende a 0.67 e la luce ci mette il doppio ad arrivare
           // al bianco — i mezzi toni restano dove sono, si piega solo la cima.
           uHl: { value: 0.82 },
+          // un filo di contrasto in piu': scendendo con l'esposizione i
+          // mezzi toni si ammucchiavano, e un grigio uniforme legge
+          // "bruciato" quanto un bianco
+          uCon: { value: 1.14 },
         }),
         vertexShader: /* glsl */ `
           varying vec2 vUv;
@@ -1182,7 +1194,7 @@ export default function ReleaseTerrain({ releases, visible = true, exiting = fal
             landUni.uAb.value = g.B.aTex;
             landUni.uBl.value = g.e;
             landUni.uDk.value = g.dk;
-            landUni.uA.value = 0.36 * g.exp;
+            landUni.uA.value = 0.26 * g.exp;
           }
           // 0.0016 era un centimetro al secondo: non si vedeva. Qui la
           // terra scorre di ~0.2 unita' di scena al secondo — un passo

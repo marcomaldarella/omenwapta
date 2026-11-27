@@ -257,7 +257,21 @@ export async function loadGround(THREE, url, meta) {
 // cui gira l'arco dei dischi e lascia crescere il rilievo dietro, verso
 // l'orizzonte. Stessa identica formula sulla CPU, piu' sotto.
 export const OW_RELIEF_GLSL = /* glsl */ `
-uniform float uArcR, uShelfIn, uShelfOut;
+uniform float uArcR, uShelfIn, uShelfOut, uRidge;
+
+// IL PROMONTORIO. L'arco dei dischi e' un anello: la camera guarda la parte
+// vicina e in fondo, oltre, si intravedeva la CODA dell'anello — i dischi
+// visti da dietro, piccoli, che non c'entravano niente. Qui dentro
+// l'anello si alza una collina che li nasconde: sta al centro del cerchio,
+// cioe' esattamente fra la fila davanti e quella dietro, e si spegne prima
+// di toccare la mensola, quindi i pezzi restano in piano.
+// E' un'altezza AGGIUNTA, non un moltiplicatore: deve esserci sempre,
+// qualunque suolo stia girando.
+float owRidgeH(vec2 w){
+  float r = length(vec2(w.x, w.y + uArcR));
+  float k = 1. - smoothstep(0., uArcR - 4., r);
+  return k * k * (3. - 2. * k) * uRidge;
+}
 float owRelief(vec2 w){            // w = xz in unita' di SCENA
   float r = length(vec2(w.x, w.y + uArcR));
   float inner = 1. - clamp((r - (uArcR - 5.5)) / 3.9, 0., 1.);
@@ -318,7 +332,8 @@ float Mc(vec2 p){
 // fila si ritroverebbe su un pendio.
 float H(vec2 p, float l){
   vec2 q = p + uPan;
-  return (Hd(q, l) + Mc(q) - uH0) * owRelief(p * (uAV / uSc));
+  vec2 w = p * (uAV / uSc);
+  return (Hd(q, l) + Mc(q) - uH0) * owRelief(w) + owRidgeH(w) / uAV;
 }
 // solo lo strato macro, mascherato: e' quello che porta la GEOMETRIA
 float Hgeo(vec2 p){ return (Mc(p + uPan) - uH0) * owRelief(p * (uAV / uSc)); }
