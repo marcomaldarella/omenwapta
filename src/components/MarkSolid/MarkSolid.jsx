@@ -70,8 +70,12 @@ export default function MarkSolid({
       // di meta' del frame. Questi numeri sono il taglio che non si vede:
       // l'accumulo temporale qui sotto recupera il dettaglio che i passi in
       // meno perdono, e il riflesso marcia a un terzo (e' sfocato comunque).
+      // TELEFONO (27.11): a dprCap 1 e scala 0.68 il marchio usciva MOLLE —
+      // su uno schermo a dpr 3 si guardava un buffer da 340 px tirato su
+      // 500. Il tetto sale: se non ce la fa, l'adattamento qui sotto lo
+      // riabbassa da solo (campiona gli fps e toglie pixel, non passi).
       const QUALITY = low
-        ? { MARCH_STEPS: 96, SHADOW_STEPS: 8, AO_STEPS: 3, dprCap: 1.0, scale: 0.68, REFLECT: 0 }
+        ? { MARCH_STEPS: 96, SHADOW_STEPS: 8, AO_STEPS: 3, dprCap: 1.6, scale: 0.88, REFLECT: 0 }
         : { MARCH_STEPS: 128, SHADOW_STEPS: 12, AO_STEPS: 3, dprCap: 1.6, scale: 1.0, REFLECT: 1 };
 
       const renderer = new THREE.WebGLRenderer({
@@ -142,6 +146,10 @@ export default function MarkSolid({
         uGtB: { value: null },
         uGbl: { value: 0 },
         uGi: { value: 0 },
+        // IL VOLO: la terra scorre sotto la pelle, come la camera di A|V che
+        // avanza sul terreno. Lento — e' una deriva, non uno scorrimento
+        uGdrift: { value: new THREE.Vector3() },
+        uGdk: { value: 1 },
         // 8 giri di mappa sull'altezza del marchio: a 2,6 le macchie
         // macro del suolo diventavano continenti sul glifo
         uGs: { value: 8.0 },
@@ -207,7 +215,12 @@ export default function MarkSolid({
         // assottiglia. I look possono farla respirare, ma dentro la banda in
         // cui resta un corpo rotolato — +-18%, non il triplo.
         if (p.fat !== undefined)
-          uniforms.uFat.value = Math.min(0.066, Math.max(0.052, p.fat));
+          // SUL TELEFONO PIU' SPESSO. Li' il marchio fa il giro intero e
+          // passa per il profilo: con la sezione tonda del desktop di taglio
+          // resta una lama. Un quarto di spessore in piu' e il profilo e' un
+          // corpo. Davanti non cambia nulla — la sagoma viene dalla SDF 2D,
+          // qui si muove solo la PROFONDITA'.
+          uniforms.uFat.value = Math.min(0.066, Math.max(0.052, p.fat)) + (coarse ? 0.015 : 0);
         // round: sotto 0.012 i raccordi diventano spigoli, sopra 0.05 il
         // filetto fra pupilla e anello si impasta (nel riferimento e' netto)
         if (p.round !== undefined)
@@ -375,12 +388,15 @@ export default function MarkSolid({
           );
           const meta = await fetch("/terrain/grounds.json").then((r) => r.json());
           if (disposed) return;
-          // tempi nativi; ?ghold= e ?gcross= li accorciano per guardare il
-          // cambio di pelle senza aspettare mezzo minuto (come ?nopaint &co.)
+          // In A|V il suolo sta fermo 30 s e ne impiega 8 a cambiare: li' sei
+          // in volo e il paesaggio cambia sotto di te comunque. Qui il marchio
+          // e' fermo al centro e l'UNICA cosa che cambia e' la sua pelle: alla
+          // cadenza nativa sembrava immobile. 8 + 5 = un passaggio ogni tredici
+          // secondi, abbastanza perche' si veda senza diventare un battito.
           const q = new URLSearchParams(location.search);
           const ciclo = avGrounds({
-            hold: +(q.get("ghold") || 30),
-            cross: +(q.get("gcross") || 8),
+            hold: +(q.get("ghold") || 8),
+            cross: +(q.get("gcross") || 5),
           });
           for (const g of meta.grounds) {
             // 900 ms fra una e l'altra: ognuna costa ~230 ms di decodifica
@@ -445,7 +461,10 @@ export default function MarkSolid({
       // giro ogni quattro minuti, cioe' sembrava ferma; 0.46 stava sotto il
       // minuto ma era un metronomo. Ora la base e' piu' svelta e la velocita'
       // RESPIRA (vedi `flow` nel frame): mai ferma, mai costante.
-      let spin = 1.18;
+      // sul telefono non c'e' nessun puntatore a girarlo: la rotazione
+      // propria e' l'UNICA cosa che mostra il volume, quindi va un po' piu'
+      // deciso — non piu' veloce di un giro lento, solo piu' presente
+      let spin = coarse ? 1.55 : 1.18;
 
       // IL PUNTATORE GIRA IL SOLIDO, e si deve VEDERE. La mappatura era cubica
       // pura (nx^3): al centro dello schermo era praticamente morta e serviva
@@ -529,6 +548,10 @@ export default function MarkSolid({
           uniforms.uGhB.value = g.B.hTex;
           uniforms.uGtB.value = g.B.aTex;
           uniforms.uGbl.value = g.e;
+          uniforms.uGdk.value = g.dk;
+          // la deriva corre su due assi a velocita' diverse: su uno solo si
+          // leggerebbe come una texture tirata in quella direzione
+          uniforms.uGdrift.value.set(t * 0.018, t * -0.0115, t * 0.0072);
           // la materia entra in dissolvenza quando la prima mappa e' pronta:
           // un cambio secco di pelle a meta' pagina si vedrebbe
           uniforms.uGi.value = Math.min(G_MAX, uniforms.uGi.value + dt * 0.35);
@@ -620,8 +643,23 @@ export default function MarkSolid({
                 0.16 * Math.sin((t * 2 * Math.PI) / 37.0 + 1.1),
             );
         if (!still) cam.phase += spin * 0.34 * dt * flow;
-        cam.yaw =
-          0.40 * Math.sin(cam.phase) + 0.22 * Math.sin(cam.phase * 0.43 + 1.3);
+        // SUL TELEFONO IL GIRO E' INTERO. Col dondolio il marchio oscillava
+        // fra +-35 gradi: il retro non si vedeva MAI, e senza puntatore quel
+        // pezzo di volume restava un segreto. Qui lo yaw cresce e basta — un
+        // giro completo ogni ~45 s, con lo stesso respiro che gli fa cambiare
+        // passo. La chiave segue la camera (keyAz), quindi anche di spalle il
+        // marchio resta illuminato e non va in controluce.
+        // ...ma NON a passo costante. A 90 gradi il marchio e' un tubo visto
+        // di taglio: una stanghetta, e il disegno sparisce. Il giro indugia
+        // sulle due FACCE (fronte e retro, dove la forma si legge) e
+        // attraversa il profilo in fretta: 'u - 0.42*sin(2u)' sta a un sesto
+        // della velocita' sulle facce e a quasi il doppio sul taglio.
+        // (0.42 e' il massimo che si puo' togliere: a 0.5 la derivata va a
+        // zero sulle facce e il marchio si ferma; oltre, torna indietro.)
+        const uRot = cam.phase * 0.26;
+        cam.yaw = coarse
+          ? uRot - 0.42 * Math.sin(2 * uRot)
+          : 0.40 * Math.sin(cam.phase) + 0.22 * Math.sin(cam.phase * 0.43 + 1.3);
 
         // Cabrata lentissima: il marchio si corica appena avanti e indietro.
         // Il valore sta dentro +-0.21 rad (12 gradi) — il logo non si capovolge

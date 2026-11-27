@@ -68,6 +68,8 @@ uniform float uGi;     // quanta materia: 0 = il marchio di prima
 uniform float uGs;     // quante volte la mappa gira sul marchio
 uniform float uGlod;   // il livello di mip: il marchio sta sempre alla stessa
                        // taglia sullo schermo, quindi e' una costante
+uniform vec3  uGdrift; // IL VOLO: il terreno scorre sotto la pelle
+uniform float uGdk;    // quanta crosta porta il suolo di adesso (A|V: GRD.dk)
 
 // una lettura triplanare della COPPIA di suoli. M porta scala e rotazione.
 float owGh(vec3 p, vec3 w, mat2 M, sampler2D T){
@@ -83,11 +85,25 @@ float owGpair(vec3 p, vec3 w, mat2 M, sampler2D TA, sampler2D TB){
   if (uGbl <= 0.0) return a;
   return mix(a, owGh(p, w, M, TB), uGbl);
 }
-// le due scale sommate: la larga porta il grosso, come i pesi .0026/.0011
+// A ZONE, MAI TUTTO INSIEME (27.11). Una pelle uguale su tutto il marchio
+// legge come una texture avvolta attorno: e' il difetto che si vede subito.
+// Su una pietra vera la materia cambia a CHIAZZE LARGHE — qui si consuma
+// liscia, la' si incrosta — e quello che le separa e' una transizione
+// abbastanza netta da sembrare un confine, non una dissolvenza.
+// Due pesi, scritti una volta sola per pixel (non dentro il gradiente, o si
+// pagherebbero tre volte):
+//   gFine  quale delle due scale comanda in questa zona
+//   gAmp   quanto la pelle morde: in certe zone quasi niente
+float gFine = 0.5;
+float gAmp = 1.0;
+
+// le due scale sommate. Derivano a VELOCITA' DIVERSE: e' il parallasse che
+// fa leggere il volo — se scorressero insieme sarebbe una texture che slitta.
 float owGrain(vec3 p, vec3 w){
   mat2 A = mat2(uGs, 0.0, 0.0, uGs);
   mat2 B = mat2(0.8, 0.6, -0.6, 0.8) * (uGs * 0.31);
-  return owGpair(p, w, A, uGhA, uGhB) * 0.34 + owGpair(p, w, B, uGhA, uGhB) * 0.66;
+  return (owGpair(p + uGdrift, w, A, uGhA, uGhB) * gFine
+        + owGpair(p + uGdrift * 0.42, w, B, uGhA, uGhB) * (1.0 - gFine)) * gAmp;
 }
 
 // Tarata sulla tabella in testa: con albedo 0.905 e kd 1 le creste escono a
@@ -116,21 +132,39 @@ vec3 surfaceColor(vec3 pos, vec3 nor, vec3 rd, float ao, float sha, float dist){
     // IL PASSO E' DI POCHI TEXEL, non di un giro di mappa: serve la pendenza
     // locale. Con e grande i tre campioni sono scorrelati e quello che esce
     // non e' un rilievo, e' rumore bianco sulla normale.
+    // LE ZONE. Due campi molto larghi letti UNA volta: uno decide chi
+    // comanda fra le due scale, l'altro quanto la pelle morde. Le soglie
+    // sono strette apposta — il confine fra due materie e' un bordo, non
+    // una sfumatura.
+    {
+      mat2 L1 = mat2(uGs * 0.085, 0.0, 0.0, uGs * 0.085);
+      mat2 L2 = mat2(0.8, 0.6, -0.6, 0.8) * (uGs * 0.052);
+      float z1 = owGpair(pos + uGdrift * 0.25, w, L1, uGhA, uGhB);
+      float z2 = owGpair(pos * 1.37 + 11.0 + uGdrift * 0.18, w, L2, uGhA, uGhB);
+      gFine = smoothstep(0.34, 0.52, z1);
+      // da 0.18 (quasi pietra nuda) a 1.15 (incrostata): e' l'alternanza,
+      // non la quantita', a far leggere la materia
+      gAmp = mix(0.18, 1.15, smoothstep(0.3, 0.58, z2));
+    }
     float e = 0.008 / max(uGs, 1.0);
     float h0 = owGrain(pos, w);
     float hu = owGrain(pos + T*e,  w);
     float hv = owGrain(pos + Bt*e, w);
-    nor = normalize(nor - (T*(hu - h0) + Bt*(hv - h0)) * (uGi * 0.02 / e));
+    // la CROSTA segue il suolo di adesso (A|V: GRD.dk). E' questo a far
+    // vedere il cambio: la lava e' incrostata (1.15), le dune quasi lisce
+    // (.4), e fra i due il marchio passa da pomice scabra a sasso levigato.
+    float dk = 0.35 + 0.85 * uGdk;
+    nor = normalize(nor - (T*(hu - h0) + Bt*(hv - h0)) * (uGi * dk * 0.024 / e));
     // il tono normalizzato sulla media della mappa (A|V: 'aM', index:3984):
     // senza, un suolo scuro spegnerebbe il marchio invece di macchiarlo
     mat2 A = mat2(uGs, 0.0, 0.0, uGs);
-    float t0 = owGpair(pos, w, A, uGtA, uGtB);
-    float m = max(0.06, mix(textureLod(uGtA, A*pos.xy, 9.0).r,
-                            textureLod(uGtB, A*pos.xy, 9.0).r, uGbl));
+    float t0 = owGpair(pos + uGdrift, w, A, uGtA, uGtB);
+    float m = max(0.06, mix(textureLod(uGtA, A*(pos.xy + uGdrift.xy), 9.0).r,
+                            textureLod(uGtB, A*(pos.xy + uGdrift.xy), 9.0).r, uGbl));
     // STRETTO. A banda larga il tono del suolo non macchia la pietra: la
     // dipinge a chiazze bianche e nere, e il marchio legge come marmo
     // pezzato. Qui e' una variazione di materia, non un disegno.
-    gTono = mix(1.0, clamp(t0/m, 0.84, 1.16), 0.5 * uGi);
+    gTono = mix(1.0, clamp(t0/m, 0.84, 1.16), 0.5 * uGi * dk * clamp(gAmp, 0.0, 1.0));
   }
 
   float ndl = dot(nor, L);
