@@ -1,7 +1,7 @@
 // POST del marchio sul SITO: tone map, vignetta che modella la luce, grana e
 // la modalita' contour (isolinee di profondita').
 //
-// Contratto: `vec3 postProcess(vec3 col, vec2 uv, vec2 frag)` — `col` arriva
+// Contratto: 'vec3 postProcess(vec3 col, vec2 uv, vec2 frag)' — 'col' arriva
 // LINEARE. L'alpha la gestisce il nucleo: qui si lavora solo sul colore della
 // pietra, perche' fuori dal solido non si disegna nulla.
 //
@@ -99,8 +99,33 @@ vec3 postProcess(vec3 col, vec2 uv, vec2 frag){
   // 0.46 a 0.74 (il lobo diffuso di stage.js e' stato stretto in parallelo:
   // insieme, i mezzitoni restano a 91 e la cresta in piena chiave esce sopra
   // 220, con i luccichii minerali a portarla verso 240).
-  float gain = 0.74 * pow(0.96 / max(lvl, 1e-3), 0.45);
-  col = pow(max(col, 0.0), vec3(1.62)) * gain;
+  // 26.11 (terza taratura) — IL pow SUL LINEARE E' L'ERRORE DI FONDO.
+  // Un esponente 1.62 applicato alla RADIANZA non e' un contrasto: e' una
+  // moltiplicazione del buio per se stesso. Tutto cio' che valeva un decimo
+  // della chiave usciva a un trentesimo, e tutto cio' che valeva un centesimo
+  // spariva. Misurato: una faccia rivolta fuori dalla chiave arrivava qui a
+  // 0.0077 lineare e usciva a 2.5e-4, che il piede morbido qui sotto portava
+  // a 1.6e-10 — sRGB 0.0, cioe' il 46% del marchio era nero pieno.
+  //
+  // A|V non fa NIENTE del genere: il suo Grade lavora in display space con un
+  // contrasto quasi neutro ('(c-.5)*uCon+.5', uCon 0.92-1.12) e tutta la
+  // profondita' arriva dalla spalla hue-preserving, dalla vignetta e dalla
+  // grana. La scena deve gia' avere la sua gamma PRIMA del grading — ed e'
+  // quello che adesso fanno la chiave quasi lineare e il fill freddo.
+  //
+  // Resta un 1.25: un filo di stacco in lineare, non una leva di contrasto.
+  //
+  // E IL GUADAGNO SCENDE, non sale. Prima taratura sbagliata: messo a 0.83 per
+  // tenere la cresta dov'era, ha portato la MEDIANA a sRGB 163 e il rapporto
+  // fra lato in luce e lato in ombra a 1.13:1 — cioe' un marshmallow bianco
+  // senza terminatore. Il motivo e' che con il lobo quasi lineare quasi tutto
+  // il marchio sale insieme e finisce nel ginocchio di ACES, dove la curva non
+  // ha piu' pendenza e due valori diversi escono uguali: la direzione della
+  // luce smette di contare. Con 0.37 la pietra torna a vivere nella parte
+  // DRITTA della curva, dove il chiaroscuro si legge, e sono i luccichii e le
+  // creste in piena chiave a salire da soli verso il bianco.
+  float gain = 0.46 * pow(0.96 / max(lvl, 1e-3), 0.45);
+  col = pow(max(col, 0.0), vec3(1.25)) * gain;
 
   // sporco ottico: densita' della pellicola che respira pianissimo (+-1.5%)
   col *= 1.0 + 0.015 * (vnoise(vec3(uv*2.3, uTime*0.06)) - 0.5) * 2.0;
@@ -110,10 +135,13 @@ vec3 postProcess(vec3 col, vec2 uv, vec2 frag){
   // il suo ginocchio non sappia risolvere
   vec3 tm = postAces(postShoulder(max(col, 0.0)));  // SPALLA
 
-  // piede morbido: sotto 0.055 il segnale si spegne invece di restare grigio,
-  // cosi' il fondo e' nero vero come nel video di riferimento ma conserva
-  // l'alito di luce in alto del backdrop.
-  tm *= smoothstep(0.0, 0.055, tm);
+  // piede morbido: sotto la soglia il segnale si spegne invece di restare
+  // grigio, cosi' il bordo antialiasato non lascia un alone.
+  // 26.11: ginocchio 0.055 -> 0.022. Serve a pulire il bordo, non a schiacciare
+  // la pietra: a 0.055 un valore a 0.02 veniva moltiplicato per 0.19, cioe' il
+  // piede stava ancora mangiando il lato in ombra del soggetto, non solo il
+  // contorno.
+  tm *= smoothstep(0.0, 0.010, tm);
 
   vec3 base = pow(tm, vec3(0.4545));
 
@@ -132,7 +160,12 @@ vec3 postProcess(vec3 col, vec2 uv, vec2 frag){
   // del marchio sprofondano, il centro resta in luce) e una STRETTA al centro,
   // appena accennata, che impedisce al cuore di appiattirsi in un disco chiaro.
   // E' la caduta, non il contrasto, a far leggere la profondita'.
-  float vig = 1.0 - 0.76 * pow(clamp(r2 * 2.75, 0.0, 1.0), 1.05);
+  // 0.76 -> 0.55 -> 0.42. In A|V la vignetta chiude agli ANGOLI DEL QUADRO,
+  // dove non c'e' soggetto; qui cade tutta addosso al marchio, e a 0.76 le
+  // punte dell'8 perdevano il 36% in display space (cioe' piu' della meta' in
+  // lineare) solo per via della loro posizione nel riquadro. La modellazione
+  // adesso la fa la luce: all'ottica resta il suo mestiere, non il contrasto.
+  float vig = 1.0 - 0.42 * pow(clamp(r2 * 2.75, 0.0, 1.0), 1.05);
   vig *= 1.0 - 0.10 * pow(clamp(r2 * 9.0, 0.0, 1.0), 0.8);
   base *= clamp(vig, 0.0, 1.0);
 

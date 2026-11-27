@@ -132,6 +132,22 @@ export default function MarkSolid({
         uGlyphRes: { value: new THREE.Vector2(1, 1) },
         uHasGlyph: { value: 0 },
 
+        // LA PELLE DEL SUOLO DI A|V (vedi render/stage.js). Parte a zero:
+        // le mappe arrivano dopo il primo fotogramma e la materia entra in
+        // dissolvenza, cosi' la home non aspetta 12 MB per mostrare il
+        // marchio.
+        uGhA: { value: null },
+        uGhB: { value: null },
+        uGtA: { value: null },
+        uGtB: { value: null },
+        uGbl: { value: 0 },
+        uGi: { value: 0 },
+        // 8 giri di mappa sull'altezza del marchio: a 2,6 le macchie
+        // macro del suolo diventavano continenti sul glifo
+        uGs: { value: 8.0 },
+        // mip 0.5 su una mappa da 512 = lo stesso dettaglio di 1.5 su 1024
+        uGlod: { value: 0.5 },
+
         uSculptP: {
           value: Array.from({ length: MAX_SCULPT }, () => new THREE.Vector3()),
         },
@@ -157,8 +173,19 @@ export default function MarkSolid({
         // l'albedo, quindi e' lui a far staccare il marchio dal fondo quando
         // la chiave gira via — ed e' direzionale, quindi modella invece di
         // spianare come farebbe altro ambiente
+        //
+        // 26.11 — TETTO RIPORTATO A 0.32. Misurato: a 0.68 il kicker vale fino
+        // a 0.42 in lineare contro una cresta di 1.35, cioe' un TERZO della
+        // luce piena, e lo versa sul profilo senza passare per l'ombra. Il
+        // risultato e' che il quartile scuro del marchio usciva quattro volte
+        // piu' chiaro di quanto il modello di luce prevedesse: il lato in
+        // ombra non era buio, era lavato dal bordo, e tutta la gamma centrale
+        // si schiacciava. Il tetto era stato alzato quando il riempimento
+        // valeva l'1% della chiave ed era il kicker a tenere su il marchio;
+        // adesso il fill freddo fa il suo mestiere e il bordo torna a essere
+        // un accento.
         if (p.rimIntensity !== undefined)
-          uniforms.uRimI.value = Math.min(0.68, Math.max(0, p.rimIntensity));
+          uniforms.uRimI.value = Math.min(0.32, Math.max(0, p.rimIntensity));
         // l'ambiente non puo' riaccendere la pietra: stesso tetto di prima
         if (p.env !== undefined) uniforms.uEnv.value = Math.min(0.18, p.env);
         if (p.normalScale !== undefined)
@@ -331,6 +358,54 @@ export default function MarkSolid({
         }
       })();
 
+      // ---------------------------------------------- la pelle del suolo
+      // Le cinque heightmap di A|V (le stesse della vista lista). Pesano 2,5
+      // MB l'una: si caricano DOPO, una alla volta, e il marchio intanto gira
+      // col suo gesso. Appena la prima e' pronta la materia entra in
+      // dissolvenza; dalla seconda in poi comincia anche il cambio di suolo.
+      let suoli = null;
+      const nero = new THREE.DataTexture(new Uint8Array([0]), 1, 1, THREE.RedFormat);
+      nero.needsUpdate = true;
+      uniforms.uGhA.value = uniforms.uGhB.value = nero;
+      uniforms.uGtA.value = uniforms.uGtB.value = nero;
+      (async () => {
+        try {
+          const { avGrounds, loadGround } = await import(
+            "@/components/ReleaseTerrain/avTerrain"
+          );
+          const meta = await fetch("/terrain/grounds.json").then((r) => r.json());
+          if (disposed) return;
+          // tempi nativi; ?ghold= e ?gcross= li accorciano per guardare il
+          // cambio di pelle senza aspettare mezzo minuto (come ?nopaint &co.)
+          const q = new URLSearchParams(location.search);
+          const ciclo = avGrounds({
+            hold: +(q.get("ghold") || 30),
+            cross: +(q.get("gcross") || 8),
+          });
+          for (const g of meta.grounds) {
+            // 900 ms fra una e l'altra: ognuna costa ~230 ms di decodifica
+            // sul thread principale, e qui sotto gira gia' un raymarcher
+            await new Promise((r) => setTimeout(r, 900));
+            if (disposed) return;
+            try {
+              // la variante a 512: il marchio legge a mip alto, il livello 0
+              // della mappa intera non lo vedrebbe nessuno e pesa 4 volte
+              // tanto. (Le somme di controllo valgono per la mappa intera,
+              // quindi qui non si passano.)
+              ciclo.add(
+                await loadGround(THREE, `/terrain/${g.small || g.file}`, { ...g, sum: null }),
+              );
+            } catch {}
+            if (!suoli && ciclo.count) suoli = ciclo;
+          }
+        } catch {
+          // niente mappe: il marchio resta quello di prima, non si rompe nulla
+        }
+      })();
+      // quanta materia a regime: sopra, la pietra diventa terra e il marchio
+      // perde il gesso
+      const G_MAX = 0.72;
+
       // ------------------------------------------------------------ misura
       // il canvas prende la taglia del WRAPPER, non della finestra: il box e'
       // quadrato e posizionato dalla home
@@ -445,6 +520,19 @@ export default function MarkSolid({
 
         const t = still ? 6.5 : performance.now() / 1000;
         uniforms.uTime.value = t;
+
+        // ---- quale suolo sta sulla pelle del marchio, e il passaggio ----
+        if (suoli) {
+          const g = suoli.step(dt);
+          uniforms.uGhA.value = g.A.hTex;
+          uniforms.uGtA.value = g.A.aTex;
+          uniforms.uGhB.value = g.B.hTex;
+          uniforms.uGtB.value = g.B.aTex;
+          uniforms.uGbl.value = g.e;
+          // la materia entra in dissolvenza quando la prima mappa e' pronta:
+          // un cambio secco di pelle a meta' pagina si vedrebbe
+          uniforms.uGi.value = Math.min(G_MAX, uniforms.uGi.value + dt * 0.35);
+        }
 
         if (!still) {
           // la chiave orbita AL CONTRARIO del solido, con la velocita' che

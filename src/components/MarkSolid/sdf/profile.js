@@ -1,5 +1,5 @@
 // MODALITA' PIATTA — il marchio OW come estrusione del suo profilo.
-// Contratto: deve esporre `float sdMarkFlat(vec3 p)`.
+// Contratto: deve esporre 'float sdMarkFlat(vec3 p)'.
 //
 // Il profilo vero viene da public/ow-sdf.png, bakeato da scripts/bake-sdf.mjs
 // del laboratorio (~/ow-solid). Il PNG contiene la distanza con segno su 16

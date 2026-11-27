@@ -1,12 +1,12 @@
 // MODALITA' VOLUME — il marchio diventa corpo.
-// Contratto: deve esporre `float sdMarkVolume(vec3 p)`.
+// Contratto: deve esporre 'float sdMarkVolume(vec3 p)'.
 //
 // IMPIANTO (riscritto il 25.11 dopo aver guardato il glifo vero).
 // Il marchio NON e' due ciambelle: e' un "8" fatto di due occhielli a LENTE,
 // a punta ai lati, con cuspidi affilate dove si incontrano, e dentro ciascuno
 // una PUPILLA piena. Modellarlo con ellissi dava una pappa che non era quel
 // marchio. Quindi il volume non reinventa la forma: prende la sagoma VERA
-// (`sdMarkProfile`, la SDF 2D bakeata dal glifo) e la gonfia.
+// ('sdMarkProfile', la SDF 2D bakeata dal glifo) e la gonfia.
 //
 // MISURE prese sul glifo (public/ow-glyph.png, bbox 608x791 px, altezza = 1.0):
 //   pupilla alta   centro (0.000, +0.2206)   raggio 0.1030
