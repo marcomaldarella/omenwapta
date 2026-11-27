@@ -55,27 +55,7 @@
   transform-origin: 50% 50%;
 }
 
-/* l'effettistica sopra la scena: grana fine + vignetta, come il resto del
-   sito — senza, il 3D legge come CG pulita e stona col mondo A|V */
-.rt-root::after {
-  content: "";
-  position: absolute;
-  inset: 0;
-  pointer-events: none;
-  background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='140' height='140'%3E%3Cfilter id='n'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='0.8' numOctaves='2' stitchTiles='stitch'/%3E%3C/filter%3E%3Crect width='100%25' height='100%25' filter='url(%23n)'/%3E%3C/svg%3E");
-  background-size: 140px 140px;
-  opacity: 0.09;
-  mix-blend-mode: overlay;
-}
-
-.rt-root::before {
-  content: "";
-  position: absolute;
-  inset: 0;
-  pointer-events: none;
-  background: radial-gradient(
-    120% 90% at 50% 42%,
-    transparent 55%,
-    rgba(4, 3, 3, 0.55) 100%
-  );
-}
+/* La grana e la vignetta NON stanno piu' qui: le fa il passaggio di grading
+   di A|V dentro il render (avTerrain.js, AV_GRADE_FS). Quella in CSS era
+   fissa e fuori dalla luce; questa nasce nella luminanza e cambia a ogni
+   fotogramma, come in index.html:1620. Tenerle entrambe le raddoppiava. */

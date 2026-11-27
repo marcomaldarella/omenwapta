@@ -3,6 +3,20 @@
 import { useEffect, useRef, useState } from "react";
 import { useRouter } from "next/navigation";
 import "./release-terrain.css";
+import {
+  AV,
+  avGradeUniforms,
+  AV_UNIT,
+  AV_GRADE_FS,
+  AV_HEIGHT_GLSL,
+  AV_LAND_GLSL,
+  AV_SKY_FS,
+  AV_SKY_VS,
+  OW_RELIEF_GLSL,
+  loadGround,
+  noiseTexture,
+  sunDir,
+} from "./avTerrain";
 
 // ---------------------------------------------------------------------------
 //  Vista ≡ — IL SUOLO: gli oggetti veri delle release appoggiati su una
@@ -73,25 +87,38 @@ export default function ReleaseTerrain({ releases, visible = true, exiting = fal
       );
       const { RenderPass } = await import("three/examples/jsm/postprocessing/RenderPass.js");
       const { GTAOPass } = await import("three/examples/jsm/postprocessing/GTAOPass.js");
-      const { OutputPass } = await import("three/examples/jsm/postprocessing/OutputPass.js");
+      const { ShaderPass } = await import("three/examples/jsm/postprocessing/ShaderPass.js");
 
       const renderer = new THREE.WebGLRenderer({ antialias: true, alpha: true });
-      renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2));
-      renderer.toneMapping = THREE.ACESFilmicToneMapping;
-      renderer.toneMappingExposure = 1.05;
+      // 1.5 e non 2: la materia di A|V costa ~45 letture di texture per
+      // pixel (normali, dettaglio a due scale, ombra sul campo di altezza,
+      // cavita') e a dpr 2 su un retina si scende a 30 fps. A 1.5 sta sui
+      // 60 e la differenza non si vede, perche' sopra ci sono comunque la
+      // grana e la vignetta del grading.
+      renderer.setPixelRatio(Math.min(window.devicePixelRatio, 1.5));
+      // NIENTE tone mapping qui: la curva la fa il passaggio di grading di
+      // A|V in coda (spalla hue-preserving k=1-.4*uHl -> 0.8), che e' anche
+      // l'unico posto dove avviene l'encode lineare -> sRGB. Due curve in
+      // fila schiarirebbero tutto; nessun encode = terreno NERO.
+      renderer.toneMapping = THREE.NoToneMapping;
       renderer.shadowMap.enabled = !coarse;
       renderer.shadowMap.type = THREE.PCFSoftShadowMap;
-      renderer.setClearColor(0x000000, 0);
+      // il clear di A|V: #020306, mai nero puro (index.html, clear color)
+      renderer.setClearColor(AV.CLEAR, 1);
       host.appendChild(renderer.domElement);
 
       const scene = new THREE.Scene();
-      // la nebbia prende il tono del terreno e CHIUDE PRESTO: oltre il
-      // secondo disco il pezzo e' gia' dentro la foschia, cosi' la coda del
-      // cerchio sparisce dietro la montagna invece di galleggiare in fila
-      // NIENTE FOG sulla Luna: non c'e' atmosfera, il lontano resta nitido e
-      // l'orizzonte taglia netto contro il nero. La profondita' la danno la
-      // scala dei crateri e l'orizzonte, che sulla Luna e' vicino.
-      scene.fog = null;
+      // A|V: 'fog = exp(-(t-.1)*.32)' su un mondo in unita' sue
+      // (index.html:3962) e il colore e' uTint*.025 — LINEARE, non nero.
+      // Il terreno se lo fa da solo dentro lo shader; questo qui serve ai
+      // soli dischi, con la stessa costante riportata in unita' di scena.
+      scene.fog = new THREE.FogExp2(0x000000, 0.32 / AV_UNIT);
+      scene.fog.color.setRGB(
+        AV.TINT[0] * 0.025,
+        AV.TINT[1] * 0.025,
+        AV.TINT[2] * 0.025,
+        THREE.LinearSRGBColorSpace,
+      );
       const camera = new THREE.PerspectiveCamera(32, 1, 0.1, 120);
       // NIENTE IBL DA STUDIO (26.11, la causa delle "ombre che non c'erano"):
       // la RoomEnvironment illuminava la scena da OGNI direzione, quindi il
@@ -141,153 +168,61 @@ export default function ReleaseTerrain({ releases, visible = true, exiting = fal
       const rowHalf = ((releases.length - 1) * SP) / 2 + 2;
 
       // =====================================================================
-      //  IL LAND = "Terra" di A|V, portato dal SORGENTE (il programma con
-      //  #define LAND, index.html righe 3882-3963). NON e' una mesh e non
-      //  sono scan-line (quelle sono Relic, un altro layer): e' un
-      //  HEIGHTFIELD RAYMARCHATO con luce vera. Formule verbatim:
-      //   - marcia: passo max(.0015+t*.0022, d*.55), LOD log2(t*px*TS) per
-      //     il cone-tracing, poi 6 bisezioni fra gli ultimi due passi;
-      //   - Mc(): la stessa altezza letta 9x piu' grande a LOD 5 -> creste,
-      //     dirupi e pareti lontane attorno al terreno fine;
-      //   - ombra morbida: 12 passi verso la luce radente, sh = min(sh,
-      //     clamp((p.y-h)*12/st)), st += .006 + st*.35;
-      //   - cavita' (l'occlusione vera): cav = H(lb+4.5) - H(lb), cioe' la
-      //     differenza fra l'altezza sfocata e quella nitida;
-      //   - blocco LAND M67: ao=clamp(1-cav*7,.3,1), difL=(nl*.8+.2nl^2)*
-      //     (.12+.88*smoothstep(sh)), filL=(.11+.2*n.y)*ao, e le cime piatte
-      //     piu' chiare dei fianchi ripidi: mix(.72,1.08,smoothstep(.45,.97,n.y));
-      //   - chiave calda (1.05,1,.93)*4.1 + CIELO FREDDO (.78,.9,1.15)*2.6;
-      //   - il pigmento vive nelle crepe: crack=smoothstep(.012,.1,cav);
-      //   - foschia nelle valli a BANCHI che derivano, e prende luce quando
-      //     la guardi: vm=(1-exp(-t*k))*exp(-P.y/(mh*.55))*.6, sc2=dot(rd,uL)^5.
-      //  Le distanze sono scalate (DK): il mondo di A|V vive in ~11 unita',
-      //  il nostro in ~33 — le CURVE restano identiche.
+      //  IL SUOLO = LA MATERIA DI A|V (riferimenti di riga in ./avTerrain.js)
+      //  - la FORMA viene dalle heightmap VERE da erosione idraulica di A|V
+      //    (public/terrain/g0.png "Ridges", estratta da materials/g0.js):
+      //    valli, canali, creste. E' questo che mancava al rumore
+      //    procedurale e che lo faceva leggere finto.
+      //  - la GEOMETRIA porta lo strato macro Mc() (creste e pareti
+      //    lontane); lo strato fine vive nelle NORMALI PER-PIXEL come in
+      //    A|V: con 0.63 unita' di passo fra i vertici la mesh non potrebbe
+      //    reggerlo senza alias.
+      //  - la LUCE e' il blocco LAND di A|V (index.html:3948-3954), verbatim.
+      //  Resta una MESH e non un raymarch: cosi' la depth, le ombre dei
+      //  dischi e l'occlusione in screen space continuano a funzionare come
+      //  sono progettate, e drag/snap/click non cambiano di una riga.
       // =====================================================================
-      const TS = 1024; // crateri piccoli leggibili (512 li perdeva nel filtro)
-      const DK = 0.33;
+      const GROUNDS = await fetch("/terrain/grounds.json").then((r) => r.json());
+      const GMETA = GROUNDS.grounds[0]; // Ridges
+      const ground = await loadGround(THREE, `/terrain/${GMETA.file}`, GMETA);
+      if (disposed) return;
+      const noiseTex = noiseTexture(THREE);
 
-      // ============ IL SUOLO LUNARE: CRATERI MULTI-SCALA ============
-      // I crateri NON si possono valutare dentro la marcia: servirebbero ~45
-      // valutazioni per campione di altezza x 96 passi per pixel. Si
-      // SPLATTANO una volta sola nella heightmap (si itera sui crateri, non
-      // sui pixel: costo = somma delle loro aree, non il quadrato della
-      // texture) e la marcia poi legge una texture con le mipmap.
-      //
-      // Distribuzione POWER-LAW come sulla Luna: pochi grandi, molti medi,
-      // moltissimi piccoli, SOVRAPPOSTI. Ogni cratere ha conca + bordo
-      // rialzato + ejecta che sfuma; l'eta' decide se e' netto o eroso.
-      const HF = new Float32Array(TS * TS);
-      {
-        // rumore di base: la regolite larga su cui stanno i crateri
-        for (let j = 0; j < TS; j++) {
-          for (let i2 = 0; i2 < TS; i2++) {
-            const u = (i2 / TS) * 28;
-            const v = (j / TS) * 28;
-            HF[j * TS + i2] = fbm2(u, v) * 0.22 + fbm2(u * 3.1, v * 3.1) * 0.06;
-          }
-        }
-        let rs = 20260726;
-        const rnd = () => {
-          rs = (rs * 1664525 + 1013904223) >>> 0;
-          return rs / 4294967296;
-        };
-        // sei ottave di taglia: il raggio si dimezza, il numero quadruplica
-        let radius = TS * 0.21;
-        let count = 3;
-        for (let oct = 0; oct < 6; oct++) {
-          for (let k = 0; k < count; k++) {
-            const cx = rnd() * TS;
-            const cy = rnd() * TS;
-            const R = radius * (0.65 + 0.7 * rnd());
-            // eta': 0 = fresco (netto, bordo alto, ejecta), 1 = eroso (molle)
-            const age = rnd();
-            const sharp = 1 - age;
-            const depth = R * 0.14 * (0.45 + 0.55 * sharp);
-            const rimH = depth * (0.55 + 0.5 * sharp);
-            const reach = Math.ceil(R * (1 + 0.8 * sharp));
-            for (let dy = -reach; dy <= reach; dy++) {
-              for (let dx = -reach; dx <= reach; dx++) {
-                const d = Math.hypot(dx, dy) / R;
-                if (d > 1 + 0.8 * sharp) continue;
-                let h;
-                if (d < 1) {
-                  // conca parabolica + bordo che si alza sul labbro
-                  h = -depth * (1 - d * d) * (0.55 + 0.45 * sharp);
-                  h += rimH * Math.exp(-Math.pow((d - 1) * (2.2 + 3 * sharp), 2));
-                } else {
-                  // fuori: il labbro che scende e l'ejecta che sfuma
-                  const t2 = d - 1;
-                  h = rimH * Math.exp(-Math.pow(t2 * (2.2 + 3 * sharp), 2));
-                  h += depth * 0.16 * sharp * Math.exp(-t2 * 2.4);
-                }
-                const xx = ((Math.round(cx + dx) % TS) + TS) % TS;
-                const yy = ((Math.round(cy + dy) % TS) + TS) % TS;
-                HF[yy * TS + xx] += h / (TS * 0.1);
-              }
-            }
-          }
-          radius *= 0.5;
-          count *= 4;
-        }
-      }
-      // normalizzazione in 0..1 per gli 8 bit della texture
-      let hMin = Infinity;
-      let hMax = -Infinity;
-      for (let i2 = 0; i2 < HF.length; i2++) {
-        if (HF[i2] < hMin) hMin = HF[i2];
-        if (HF[i2] > hMax) hMax = HF[i2];
-      }
-      // ============ IL SUOLO: MESH VERA, non raymarch ============
-      // Il raymarch procedurale e' stato abbandonato (26.11): combatteva una
-      // classe di bug tutta sua — spazio colore (valori lineari scritti su un
-      // canvas sRGB = terreno nero), depth scritta a mano, smoothstep con
-      // edge0>edge1 che la specifica GLSL lascia UNDEFINED, LOD del cone
-      // tracing — e comunque non era la strada: con la camera fissa il fondo
-      // diventera' una PLATE renderizzata in Blender (vedi docs/camera.md).
-      // Una mesh spostata dalla stessa heightmap dei crateri invece usa la
-      // pipeline di three: depth corretta di default, ombre vere dal sole,
-      // tone mapping e color management del renderer. Ed e' gia' il PROXY
-      // su cui monteremo la plate.
-      const bilinear = (u, v) => {
-        // u,v in 0..1 sulla heightmap (ripetuta)
-        const x = ((u % 1) + 1) % 1 * TS;
-        const y = ((v % 1) + 1) % 1 * TS;
-        const x0 = Math.floor(x), y0 = Math.floor(y);
-        const fx = x - x0, fy = y - y0;
-        const x1 = (x0 + 1) % TS, y1 = (y0 + 1) % TS;
-        const a00 = HF[y0 * TS + x0], a10 = HF[y0 * TS + x1];
-        const a01 = HF[y1 * TS + x0], a11 = HF[y1 * TS + x1];
-        return (a00 * (1 - fx) + a10 * fx) * (1 - fy) + (a01 * (1 - fx) + a11 * fx) * fy;
-      };
-      const H_SCALE = 2.2;   // quota del rilievo, in unita' di scena
-      const H_UV = 0.021;    // quanto e' grande il motivo (mondo -> uv)
-      const landHeight = (x, z) => {
-        // la PIANA dove appoggiano i dischi: il rilievo si spegne dentro la
-        // corona dell'arco e cresce fuori, verso l'orizzonte
+      // la maschera e' NOSTRA (A|V non ne ha: la sua camera insegue il
+      // terreno). Tiene piatta la MENSOLA anulare su cui gira l'arco dei
+      // dischi e lascia salire il rilievo dietro, verso l'orizzonte.
+      // Identica a owRelief() nel GLSL: se tocchi qui, tocca anche la'.
+      const SHELF_IN = 0.75;
+      const SHELF_OUT = 2.8;
+      const relief = (x, z) => {
         const r = Math.hypot(x, z + ARC_R);
-        // 0 sulla PIANA (dove stanno camera e dischi, raggio grande), 1 sulle
-        // creste (dentro, verso il perno). Era invertita: le colline finivano
-        // addosso alla camera e seppellivano i dischi.
-        // I CRATERI DEVONO ESSERCI ANCHE SULLA PIANA: prima la maschera
-        // azzerava il rilievo proprio dove guarda la camera, e restavano dune
-        // lisce + una texture di rumore — il motivo per cui leggeva "finto".
-        // Sulla piana il rilievo resta al 42% (crateri larghi e bassi, con il
-        // loro bordo), sulle creste va al 100%.
         const inner = 1 - Math.min(1, Math.max(0, (r - (ARC_R - 5.5)) / 3.9));
-        const relief = 0.42 + 0.58 * inner;
+        const s = Math.min(
+          1,
+          Math.max(0, (Math.abs(r - ARC_R) - SHELF_IN) / (SHELF_OUT - SHELF_IN)),
+        );
+        const shelf = s * s * (3 - 2 * s);
         const far = Math.min(1, Math.max(0, (-z - 2) / 14));
-        // CENTRATO sullo zero: il campo normalizzato ha media ~0.41, quindi
-        // moltiplicarlo per il rilievo alzava tutta la piana di mezza unita'
-        // e i dischi ci affondavano dentro. Cosi' invece i crateri SCAVANO e
-        // i bordi SI ALZANO attorno a un piano che resta a quota zero.
-        const h = (bilinear(x * H_UV, z * H_UV) - hMin) / (hMax - hMin) - 0.41;
-        return h * H_SCALE * relief * (1 + far * 0.9) + 0.004;
+        return (0.42 + 0.58 * inner) * (0.1 + 0.9 * shelf) * (1 + far * 0.9);
       };
+      // scena -> uv della heightmap: p = xz * uSc / AV_UNIT (A|V: uv = P.xz*uSc)
+      const UVK = AV.SC / AV_UNIT;
+      // la quota su cui appoggiano dischi e sassi: lo strato macro (quello
+      // che la mesh porta davvero) mascherato, in unita' di scena
+      // lo strato fine entra anche nella GEOMETRIA, ma letto al mip che il
+      // passo dei vertici regge davvero (0.21 unita = ~29 texel -> livello 5):
+      // senza, la mesh aliaserebbe; il dettaglio pieno resta nelle normali.
+      const landHeight = (x, z) =>
+        (ground.Ha(x * UVK, z * UVK, 4.65) + ground.Mc(x * UVK, z * UVK) - ground.h0) *
+        relief(x, z) *
+        AV_UNIT;
 
-      const SEG = coarse ? 150 : 300;
-      const landGeo = new THREE.PlaneGeometry(190, 120, SEG, SEG);
+      // 120x90 con passo fitto (0.21 unita'): a 190x120/320 il passo era
+      // 0.59 e lo strato FINE non ci stava dentro — il suolo leggeva liscio
+      const SEG = coarse ? 200 : 420;
+      const landGeo = new THREE.PlaneGeometry(120, 90, SEG, SEG);
       landGeo.rotateX(-Math.PI / 2);
-      landGeo.translate(0, 0, -28); // il grosso del suolo sta davanti alla camera
+      landGeo.translate(0, 0, -30); // il grosso del suolo sta davanti alla camera
       {
         const pos = landGeo.attributes.position;
         for (let i2 = 0; i2 < pos.count; i2++) {
@@ -296,62 +231,133 @@ export default function ReleaseTerrain({ releases, visible = true, exiting = fal
         landGeo.computeVertexNormals();
       }
 
-      // la NORMAL MAP del dettaglio fine (regolite + micro-crateri): e' lei a
-      // dare la materia da vicino, dove i vertici della mesh non arrivano
-      const NS = 512;
-      const nrm = new Uint8Array(NS * NS * 4);
-      {
-        const fine = (x, y) => {
-          const r1 = 1 - Math.abs(2 * fbm2(x * 13.0, y * 13.0) - 1);
-          const r2 = 1 - Math.abs(2 * fbm2(x * 31.0 + 7, y * 31.0 + 3) - 1);
-          const r3 = 1 - Math.abs(2 * fbm2(x * 67.0 + 17, y * 67.0 + 5) - 1);
-          return r1 * r1 * 0.46 + r2 * r2 * 0.32 + r3 * r3 * 0.22;
-        };
-        const st = 1 / NS;
-        for (let j = 0; j < NS; j++) {
-          for (let i2 = 0; i2 < NS; i2++) {
-            const u = i2 * st * 8, v = j * st * 8;
-            const dx = fine(u + st * 8, v) - fine(u - st * 8, v);
-            const dz = fine(u, v + st * 8) - fine(u, v - st * 8);
-            const nx = -dx * 26, nz = -dz * 26;
-            const len = Math.hypot(nx, nz, 1);
-            const k2 = (j * NS + i2) * 4;
-            nrm[k2] = ((nx / len) * 0.5 + 0.5) * 255;
-            nrm[k2 + 1] = ((nz / len) * 0.5 + 0.5) * 255;
-            nrm[k2 + 2] = (1 / len) * 0.5 * 255 + 128;
-            nrm[k2 + 3] = 255;
-          }
-        }
-      }
-      const landNormal = new THREE.DataTexture(nrm, NS, NS, THREE.RGBAFormat);
-      landNormal.wrapS = landNormal.wrapT = THREE.RepeatWrapping;
-      // le DataTexture nascono con filtro NEAREST: senza questo il dettaglio
-      // usciva a BLOCCHI quadrati invece che come grana
-      landNormal.magFilter = THREE.LinearFilter;
-      landNormal.minFilter = THREE.LinearMipmapLinearFilter;
-      landNormal.generateMipmaps = true;
-      landNormal.anisotropy = 4;
-      landNormal.repeat.set(14, 9); // morbido e largo, mai una grana a vista
-      landNormal.needsUpdate = true;
+      const landUni = THREE.UniformsUtils.merge([
+        THREE.UniformsLib.lights,
+        {
+          uHa: { value: null },
+          uAa: { value: null },
+          // il secondo suolo del morph (vedi avGrounds in avTerrain.js): qui
+          // non cambia ancora terreno, quindi punta allo stesso e uBl resta
+          // a zero — ma le uniform devono esserci, o il sampler non legato
+          // cade sull'unita' 0 e si porta dietro la texture sbagliata
+          uHb: { value: null },
+          uAb: { value: null },
+          uBl: { value: 0 },
+          uAmpB: { value: AV.AMP },
+          uNz: { value: null },
+          uAmp: { value: AV.AMP },
+          uMac: { value: AV.MAC },
+          uSc: { value: AV.SC },
+          uHL: { value: AV.HL },
+          uH0: { value: 0 },
+          uAV: { value: AV_UNIT },
+          uTS: { value: AV.TS },
+          uArcR: { value: ARC_R },
+          uShelfIn: { value: SHELF_IN },
+          uShelfOut: { value: SHELF_OUT },
+          uTint: { value: new THREE.Vector3(...AV.TINT) },
+          uHaze: { value: new THREE.Vector3(...AV.HAZE) },
+          uAcc: { value: new THREE.Vector3(...AV.ACC) },
+          uL: { value: new THREE.Vector3(0, 1, 0) },
+          uPx: { value: 0.002 },
+          uFoc: { value: 4.6 / AV_UNIT },
+          uDk: { value: GMETA.dk },
+          uDs: { value: AV.DS },
+          uT: { value: 0 },
+          // index.html:3963 — A|V scrive col*uA. Da noi il terreno e' lo
+          // SFONDO della home scura, quindi uA sta molto piu' basso del suo.
+          // 0.12 era tarato con la tinta quasi bianca di Ember; ora la
+          // pietra e' antracite (.4) e il livello va rifatto: 0.12*.95/.4
+          uA: { value: 0.285 },
+          uWd: { value: new THREE.Vector2(0, 0) },
+        },
+      ]);
+      // UniformsUtils.merge CLONA: i sampler vanno riassegnati dopo
+      landUni.uHa.value = ground.hTex;
+      landUni.uAa.value = ground.aTex;
+      landUni.uHb.value = ground.hTex;
+      landUni.uAb.value = ground.aTex;
+      landUni.uNz.value = noiseTex;
+      landUni.uH0.value = ground.h0;
 
-      const landMat = new THREE.MeshStandardMaterial({
-        // albedo LUNARE: basso (~0.13) e neutro. La luminosita' delle foto
-        // Apollo viene dall'esposizione, non da una pietra chiara.
-        color: new THREE.Color(0.175, 0.172, 0.168),
-        roughness: 1,
-        metalness: 0,
-        // NIENTE NORMAL MAP (26.11). Qualunque valore mostrava il MOIRE' del
-        // tiling — un tappeto a coste che urla "texture procedurale". Nelle
-        // foto Apollo la regolite e' liscia e vellutata: il dettaglio sono i
-        // CRATERI (geometria) e i SASSI (istanze), e la materia la fanno le
-        // ombre lunghe. Se servira' una micro-grana andra' presa dal bake
-        // di Blender, non da un tile.
-        envMapIntensity: 0.06, // cielo nero: quasi nessun ambiente
+      const landMat = new THREE.ShaderMaterial({
+        uniforms: landUni,
+        lights: true, // serve a three per riempire le uniform dell'ombra
+        fog: false, // il fog ce l'ha A|V, dentro lo shader
+        vertexShader: /* glsl */ `
+          #include <common>
+          #include <shadowmap_pars_vertex>
+          varying vec3 vWPos;
+          void main(){
+            vec3 transformedNormal = normalize(normalMatrix * normal);
+            vec4 worldPosition = modelMatrix * vec4(position, 1.0);
+            vWPos = worldPosition.xyz;
+            vec4 mvPosition = viewMatrix * worldPosition;
+            gl_Position = projectionMatrix * mvPosition;
+            #include <shadowmap_vertex>
+          }`,
+        fragmentShader: [
+          "#include <common>",
+          "#include <packing>",
+          "#include <shadowmap_pars_fragment>",
+          "varying vec3 vWPos;",
+          OW_RELIEF_GLSL,
+          AV_HEIGHT_GLSL,
+          AV_LAND_GLSL,
+          /* glsl */ `
+          void main(){
+            vec3 Pav = vWPos / uAV;                 // scena -> unita' di A|V
+            vec3 dv = vWPos - cameraPosition;
+            float dist = length(dv);
+            vec3 rd = dv / max(1e-5, dist);
+            float t = dist / uAV;
+            float shDisc = 1.0;
+            #ifdef USE_SHADOWMAP
+              #if NUM_DIR_LIGHT_SHADOWS > 0
+                DirectionalLightShadow owS = directionalLightShadows[0];
+                shDisc = getShadow(directionalShadowMap[0], owS.shadowMapSize,
+                  owS.shadowIntensity, owS.shadowBias, owS.shadowRadius,
+                  vDirectionalShadowCoord[0]);
+              #endif
+            #endif
+            AvLand L = avLand(Pav, rd, t, shDisc);
+            gl_FragColor = vec4(L.col, 1.0);
+          }`,
+        ].join("\n"),
       });
       const landMesh = new THREE.Mesh(landGeo, landMat);
       landMesh.receiveShadow = !coarse;
       landMesh.castShadow = false;
       scene.add(landMesh);
+
+      // ---- la banda d'orizzonte di A|V (index.html:3929) -------------------
+      // un triangolo a schermo intero dietro a tutto: il clear #020306 (mai
+      // nero puro) con sopra hz = exp(-pow((rd.y+.02)*14,2))*.06
+      const skyGeo = new THREE.BufferGeometry();
+      skyGeo.setAttribute(
+        "position",
+        new THREE.BufferAttribute(new Float32Array([-1, -1, 0, 3, -1, 0, -1, 3, 0]), 3),
+      );
+      const clearLin = new THREE.Color(AV.CLEAR);
+      const skyMat = new THREE.ShaderMaterial({
+        uniforms: {
+          uTint: { value: new THREE.Vector3(...AV.TINT) },
+          uClear: { value: new THREE.Vector3(clearLin.r, clearLin.g, clearLin.b) },
+          // 0.12 era tarato con la tinta quasi bianca di Ember; ora la
+          // pietra e' antracite (.4) e il livello va rifatto: 0.12*.95/.4
+          uA: { value: 0.285 },
+          uInvProj: { value: new THREE.Matrix4() },
+          uInvView: { value: new THREE.Matrix4() },
+        },
+        vertexShader: AV_SKY_VS,
+        fragmentShader: AV_SKY_FS,
+        depthTest: false,
+        depthWrite: false,
+      });
+      const skyMesh = new THREE.Mesh(skyGeo, skyMat);
+      skyMesh.frustumCulled = false;
+      skyMesh.renderOrder = -10;
+      scene.add(skyMesh);
 
       // ============ I SASSI: InstancedMesh, non texture ============
       // Sono loro a dare la SCALA e a far leggere il suolo come un luogo:
@@ -359,7 +365,10 @@ export default function ReleaseTerrain({ releases, visible = true, exiting = fal
       // nelle conche, affondati per meta' nella regolite e tutti con
       // rotazione propria. Una sola geometria, un solo draw call.
       {
-        const ROCKS = coarse ? 260 : 900;
+        // SASSI SPENTI (26.11, Marco: "vedo ancora dei sassi a caso"): non
+        // appartengono al terrain di A|V, che e' solo terreno. Il numero
+        // resta qui perche' rimetterli e' una cifra sola.
+        const ROCKS = 0;
         // detail 3 (1280 facce) invece di 1 (80): a 80 il sasso e' un poliedro
         // e si legge come un prop low-poly. Deformazione a DUE scale — una
         // larga che fa la forma e una fine che la erode — e normali LISCE:
@@ -426,22 +435,17 @@ export default function ReleaseTerrain({ releases, visible = true, exiting = fal
         scene.add(rocks);
       }
 
-      // ---- luci: chiave RADENTE (ombre lunghe = 67P), stacco freddo tenue --
-      // LUCE APOLLO: UN solo sole duro e radente (13 gradi sull'orizzonte,
-      // la direzione documentata in docs/camera.md), ombre lunghe quasi
-      // nere, fill quasi zero. E' l'assenza di riempimento a dare la
-      // lettura lunare, non la quantita' di luce.
-      const key = new THREE.DirectionalLight(0xfff4e6, 4.0);
-      // SOLE DI LATO e BASSO (12 gradi): le ombre lunghe devono RADERE il
-      // quadro da sinistra a destra. Col sole da dietro-sinistra cadevano
-      // dietro i dischi e non si vedevano — ed e' l'ombra lunga, non la
-      // texture, il segno piu' forte della Luna.
-      // 18 gradi: abbastanza basso da dare ombre lunghe, abbastanza alto da
-      // farle CADERE DENTRO il quadro invece che fuori dal bordo
-      // frontale-sinistra e BASSO (~18 gradi): col sole di puro fianco le
-      // facce delle cover restavano nere. Cosi' le prende di striscio e
-      // l'ombra cade indietro a destra, dentro il quadro.
-      key.position.set(-17.0, 7.2, 11.0);
+      // ---- luci: il sole di A|V -------------------------------------------
+      // index.html:4096 — elevazione le = .32 + .15*sin(t*.04) (18,3 gradi
+      // che respirano fra 10 e 26), azimut la = yaw + 1.9: di PURO FIANCO e
+      // SEGUE la camera. La nostra camera guarda verso -z, quindi yaw = PI.
+      // Chiave calda x4.1 contro un fill freddo (.78,.9,1.15) x2.6: il
+      // rapporto e' quello del blocco LAND, qui in unita' di three.
+      const SUN_YAW = Math.PI;
+      const sunV = new THREE.Vector3();
+      sunDir(0, SUN_YAW, sunV);
+      const key = new THREE.DirectionalLight(0xfff4e6, 4.1);
+      key.position.copy(sunV).multiplyScalar(30);
       if (!coarse) {
         key.castShadow = true;
         key.shadow.mapSize.set(2048, 2048);
@@ -464,17 +468,49 @@ export default function ReleaseTerrain({ releases, visible = true, exiting = fal
         sc.far = 70;
         sc.updateProjectionMatrix();
       }
+      // L'ombra non va a zero: A|V tiene un pavimento del 12% ('.12 + .88*sh',
+      // index.html:3949). E' il motivo per cui il suo terreno legge "piatto e
+      // sovraesposto" invece che a contrasto spezzato come il nostro 12:1.
+      if (key.shadow) key.shadow.intensity = 0.88;
       scene.add(key);
-      const rim = new THREE.DirectionalLight(0xc7e0ff, 0.16);
-      rim.position.set(3.4, 2.6, -3.2);
-      scene.add(rim);
       // cielo NERO: l'ambiente e' solo il rimbalzo del suolo su se stesso
       // il riempimento minimo: senza IBL i pezzi stampati resterebbero neri
       // sul lato in ombra. Resta BASSO — e' l'assenza di fill a dare la Luna.
-      scene.add(new THREE.AmbientLight(0x2a2724, 0.55));
-      // e un emisferico appena accennato: cielo nero sopra, regolite sotto —
-      // e' il solo "rimbalzo" fisicamente sensato su un suolo lunare
-      scene.add(new THREE.HemisphereLight(0x0a0a0c, 0x6b6660, 0.34));
+      // FILL FREDDO dall'alto, al 18% della chiave (A|V: '(.11+.2*n.y)*ao'
+      // moltiplicato per un fill (.78,.9,1.15) ×2.6 contro la chiave ×4.1).
+      // Il nostro emisferico era ROVESCIATO: il colore caldo stava nel
+      // groundColor, quindi schiariva le facce rivolte in giu'.
+      scene.add(new THREE.AmbientLight(0xc8d8f2, 0.36));
+      scene.add(new THREE.HemisphereLight(0xc8d8f2, 0x2e2a26, 0.7));
+
+      // ---- LE COVER NON CAMBIANO COLORE (Marco, 26.11) --------------------
+      // Col fill freddo (.78,.9,1.15) l'artwork virava al blu. Qui la luce
+      // che arriva su un materiale che porta l'artwork viene ridotta al suo
+      // VALORE: il colore resta esattamente quello della stampa, mentre
+      // ombre, occlusione e modellato continuano ad agire come prima perche'
+      // restano un fattore scalare. (Non 'toneMapped:false': quella
+      // scollegherebbe anche le ombre.)
+      const artworkSafe = (mat) => {
+        mat.onBeforeCompile = (sh) => {
+          sh.fragmentShader = sh.fragmentShader.replace(
+            "#include <opaque_fragment>",
+            [
+              "{ vec3 owArt = diffuseColor.rgb;",
+              "  const vec3 owW = vec3(0.2126, 0.7152, 0.0722);",
+              "  float owLin = dot(outgoingLight, owW);",
+              "  float owAlb = max(1e-4, dot(owArt, owW));",
+              // 0.62 di base: l'artwork non scende MAI sotto quella quota,
+              // qualunque cosa faccia la luce. Il sole radente prendeva le
+              // facce di taglio e le cover diventavano pannelli neri.
+              "  float owK = min(owLin / owAlb, 4.0);",
+              "  outgoingLight = owArt * (0.62 + 0.52 * owK); }",
+              "#include <opaque_fragment>",
+            ].join("\n"),
+          );
+        };
+        mat.customProgramCacheKey = () => "ow-artwork-safe";
+        return mat;
+      };
 
       // ---- materiali comuni, tutti OPACHI -------------------------------
       const paperSide = new THREE.MeshStandardMaterial({ color: 0x8a847a, roughness: 0.95 });
@@ -500,7 +536,7 @@ export default function ReleaseTerrain({ releases, visible = true, exiting = fal
         const phi = (i * SP - ((releases.length - 1) * SP) / 2) / ARC_R;
         g.position.set(Math.sin(phi) * ARC_R, 0, Math.cos(phi) * ARC_R);
         const tex = cover(r);
-        const coverMat = new THREE.MeshStandardMaterial({ map: tex, roughness: 0.9 });
+        const coverMat = artworkSafe(new THREE.MeshStandardMaterial({ map: tex, roughness: 0.9 }));
         const item = { kind, release: r, group: g, idx: i, anim: null, parts: {} };
 
         if (kind === "vinyl") {
@@ -524,7 +560,7 @@ export default function ReleaseTerrain({ releases, visible = true, exiting = fal
           disc.add(plate);
           const label = new THREE.Mesh(
             new THREE.CircleGeometry(0.225, 48),
-            new THREE.MeshStandardMaterial({ map: tex, roughness: 0.92 }),
+            artworkSafe(new THREE.MeshStandardMaterial({ map: tex, roughness: 0.92 })),
           );
           label.position.z = 0.0041;
           disc.add(label);
@@ -547,7 +583,7 @@ export default function ReleaseTerrain({ releases, visible = true, exiting = fal
           const Y = P / 2 + 0.012;
           // inlay posteriore: fuori il retro stampato, dentro carta scura
           const backMat = r.backSmall
-            ? new THREE.MeshStandardMaterial({
+            ? artworkSafe(new THREE.MeshStandardMaterial({
                 map: (() => {
                   // v=2: le risposte TRONCATE di prima restano in cache del browser con
         // Cache-Control immutable; cambiare la URL e' l'unico modo di
@@ -559,7 +595,7 @@ export default function ReleaseTerrain({ releases, visible = true, exiting = fal
                   return t;
                 })(),
                 roughness: 0.92,
-              })
+              }))
             : paperDark;
           const inlay = new THREE.Mesh(new THREE.BoxGeometry(P * 0.97, P * 0.97, 0.008), [
             paperDark, paperDark, paperDark, paperDark,
@@ -703,7 +739,7 @@ export default function ReleaseTerrain({ releases, visible = true, exiting = fal
         const lift = bell(t, 0, 0.2, 0.78, 0.97);
         const turn = bell(t, 0.12, 0.42, 0.6, 0.85);
         const out = bell(t, 0.3, 0.52, 0.62, 0.82);
-        g.position.y = lift * 0.16;
+        g.position.y = (item.groundY || 0) + lift * 0.16;
         g.rotation.x = -lift * 0.1;
         g.rotation.z = (h2(item.idx, 17) - 0.5) * 0.05 + lift * 0.07;
         g.rotation.y =
@@ -792,11 +828,11 @@ export default function ReleaseTerrain({ releases, visible = true, exiting = fal
       const rt = new THREE.WebGLRenderTarget(1, 1, {
         type: THREE.HalfFloatType,
         format: THREE.RGBAFormat,
-        samples: coarse ? 0 : 4,
+        samples: coarse ? 0 : 2,
       });
       const composer = new EffectComposer(renderer, rt);
       const renderPass = new RenderPass(scene, camera);
-      renderPass.clearAlpha = 0;
+      renderPass.clearAlpha = 1; // il cielo lo dipinge il quad di A|V
       composer.addPass(renderPass);
       const gtao = new GTAOPass(scene, camera, 1, 1);
       gtao.output = GTAOPass.OUTPUT.Default;
@@ -807,8 +843,30 @@ export default function ReleaseTerrain({ releases, visible = true, exiting = fal
         scale: 1.25,
         samples: coarse ? 8 : 16,
       });
+      // GTAO ridisegna la scena con un materiale di normali: il quad del
+      // cielo (depthWrite off, a schermo intero) va nascosto o si prende il
+      // buffer delle normali di tutta l'inquadratura
+      {
+        const gr = gtao.render.bind(gtao);
+        gtao.render = (...a) => {
+          skyMesh.visible = false;
+          gr(...a);
+          skyMesh.visible = true;
+        };
+      }
       if (!coarse) composer.addPass(gtao);
-      composer.addPass(new OutputPass());
+
+      // ---- il grading di A|V, e qui dentro l'encode lineare -> sRGB -------
+      // index.html:1613-1640. Saturazione tenuta a 1: A|V la abbassa, ma
+      // abbassarla qui tingerebbe le cover, e il cliente le vuole fedeli.
+      const gradePass = new ShaderPass({
+        uniforms: avGradeUniforms(THREE),
+        vertexShader: /* glsl */ `
+          varying vec2 vUv;
+          void main(){ vUv = uv; gl_Position = projectionMatrix * modelViewMatrix * vec4(position,1.0); }`,
+        fragmentShader: AV_GRADE_FS,
+      });
+      composer.addPass(gradePass);
 
       const resize = () => {
         const { clientWidth: w, clientHeight: hh } = host;
@@ -816,8 +874,17 @@ export default function ReleaseTerrain({ releases, visible = true, exiting = fal
         renderer.setSize(w, hh, false);
         composer.setSize(w, hh);
         gtao.setSize(w, hh);
+        const dpr = renderer.getPixelRatio();
+        gradePass.uniforms.uRes.value.set(w * dpr, hh * dpr);
         camera.aspect = w / hh;
         camera.updateProjectionMatrix();
+        // index.html:3931 — px = 1.4/uRes.y, cioe' la dimensione angolare di
+        // un pixel con la SUA proiezione. La nostra e' molto piu' stretta
+        // (32 contro 73 gradi), quindi la formula resta ma col nostro FOV:
+        // px = 2*tan(fov/2)/altezza. Con il valore nativo il LOD avrebbe
+        // sfocato il terreno di 2,6 volte piu' del dovuto.
+        landUni.uPx.value =
+          (2 * Math.tan((camera.fov * Math.PI) / 360)) / Math.max(1, hh * dpr);
       };
       const ro = new ResizeObserver(resize);
       ro.observe(host);
@@ -872,6 +939,36 @@ export default function ReleaseTerrain({ releases, visible = true, exiting = fal
         camX += (targetX - camX) * (1 - Math.exp(-dt / 0.16));
         row.rotation.y = -camX / ARC_R; // lo sfoglio e' la ROTAZIONE dell'arco
         camPose(flight, now / 1000);
+
+        // ---- le uniform della materia di A|V -----------------------------
+        const tSec = now / 1000;
+        landUni.uT.value = tSec;
+        // il sole respira fra 10 e 26 gradi (index.html:4096)
+        sunDir(tSec, SUN_YAW, landUni.uL.value);
+        key.position.copy(landUni.uL.value).multiplyScalar(30);
+        key.target.position.set(0, 0, 0);
+        key.target.updateMatrixWorld();
+        // il piano a fuoco e' il disco centrale, in unita' di A|V
+        landUni.uFoc.value = camera.position.distanceTo(browseLook) / AV_UNIT;
+        // la banda d'orizzonte segue la camera
+        skyMat.uniforms.uInvProj.value.copy(camera.projectionMatrixInverse);
+        skyMat.uniforms.uInvView.value.copy(camera.matrixWorld);
+        // rientra ogni 512: oltre, l'hash della grana esce dalla precisione
+        // del float e si organizza in righe orizzontali ferme
+        gradePass.uniforms.uFr.value = Math.floor(now / 16.6) % 512;
+
+        // i pezzi POGGIANO sul terreno vero: la mensola e' quasi piana, ma
+        // la quota la decide la heightmap, non uno zero per decreto
+        {
+          const cy = Math.cos(row.rotation.y);
+          const sy = Math.sin(row.rotation.y);
+          for (const it of items) {
+            const lx = Math.sin(it.basePhi) * ARC_R;
+            const lz = Math.cos(it.basePhi) * ARC_R;
+            it.groundY = landHeight(lx * cy + lz * sy, -lx * sy + lz * cy - ARC_R);
+            if (it !== animItem) it.group.position.y = it.groundY;
+          }
+        }
 
         const fi = Math.max(
           0,
@@ -948,7 +1045,11 @@ export default function ReleaseTerrain({ releases, visible = true, exiting = fal
         composer.dispose();
         rt.dispose();
         landGeo.dispose();
-        landNormal.dispose();
+        ground.hTex.dispose();
+        ground.aTex.dispose();
+        noiseTex.dispose();
+        skyGeo.dispose();
+        skyMat.dispose();
         landMat.dispose();
         renderer.dispose();
         renderer.domElement.remove();
