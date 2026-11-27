@@ -3,6 +3,7 @@
 import { useEffect, useRef, useState } from "react";
 import { useRouter } from "next/navigation";
 import "./release-terrain.css";
+import { labelUrl } from "@/lib/labels";
 import {
   AV,
   avGradeUniforms,
@@ -249,14 +250,25 @@ export default function ReleaseTerrain({ releases, visible = true, exiting = fal
       const hAt = (g, ux, uz) => g.Ha(ux, uz, 4.65) + g.Mc(ux, uz) - g.h0;
       // la collina che nasconde la coda dell'anello (owRidgeH nel GLSL):
       // alta 2.6 unita' al centro del cerchio, zero prima della mensola
-      const RIDGE = 4.3;
+      // LA COLLINA NON DEVE FARE IL LAVORO DA SOLA. A 4.3 copriva la coda
+      // ma era un muro che si mangiava mezzo quadro: e' vicina (sta a dieci
+      // unita' dalla camera) e tre unita' di altezza li' valgono 17 gradi.
+      // Qui resta un rilievo che da' profondita' dietro la fila — a
+      // nascondere la coda ci pensa il taglio qui sotto, che e' la cosa
+      // giusta: quei pezzi non si devono vedere, non vanno coperti.
+      const RIDGE = 1.5;
       const ridgeAt = (x, z) => {
         const r = Math.hypot(x, z + ARC_R);
-        const a = ARC_R - 4.3;
-        const b = ARC_R - 2.5;
+        const a = ARC_R - 6.0;
+        const b = ARC_R - 3.0;
         const t = Math.min(1, Math.max(0, (r - a) / (b - a)));
-        const k = 1 - t * t * (3 - 2 * t);
-        return k * k * (3 - 2 * k) * RIDGE;
+        const k0 = 1 - t * t * (3 - 2 * t);
+        const k = k0 * k0 * (3 - 2 * k0);
+        // gli stessi lobi del GLSL (owRidgeH): qui serve solo per posare i
+        // pezzi, e dove loro stanno lo sperone e' gia' a zero
+        const ang = Math.atan2(x, z + ARC_R);
+        const lobi = 0.74 + 0.26 * Math.sin(ang * 3 + 0.7) + 0.16 * Math.sin(ang * 5 - 1.9);
+        return k * RIDGE * lobi;
       };
       const landHeight = (x, z) => {
         const ux = x * UVK + pan.x;
@@ -691,8 +703,13 @@ export default function ReleaseTerrain({ releases, visible = true, exiting = fal
               // 0.62 di base: l'artwork non scende MAI sotto quella quota,
               // qualunque cosa faccia la luce. Il sole radente prendeva le
               // facce di taglio e le cover diventavano pannelli neri.
-              "  float owK = min(owLin / owAlb, 2.2);",
-              "  outgoingLight = owArt * (0.58 + 0.42 * owK); }",
+              "  float owK = min(owLin / owAlb, 2.0);",
+              // 0.58 era un PAVIMENTO TROPPO BASSO: dove la luce non arriva la stampa
+              // usciva al 58% di se stessa, cioe' scura e contrastata, e un
+              // artwork non si guarda cosi'. Qui la cover non scende mai sotto
+              // il 78% e la luce la modula per un quarto: ombre e modellato si
+              // leggono ancora, ma il disegno resta quello che e'.
+              "  outgoingLight = owArt * (0.78 + 0.26 * owK); }",
               "#include <opaque_fragment>",
             ].join("\n"),
           );
@@ -774,9 +791,22 @@ export default function ReleaseTerrain({ releases, visible = true, exiting = fal
           plate.rotation.x = Math.PI / 2;
           plate.castShadow = !coarse;
           disc.add(plate);
+          // IL CENTRINO VERO quando c'e' (src/lib/labels.js: ritagliato
+          // dalle foto della galleria). Prima ci finiva la cover, che sul
+          // disco non c'e' mai — e si vedeva, perche' il centrino ha una
+          // grafica sua, di solito tipografica.
+          const lab = labelUrl(r.slug);
+          const labTex = lab
+            ? (() => {
+                const t = texLoader.load(`/api/cover?v=3&u=${encodeURIComponent(lab)}`);
+                t.colorSpace = THREE.SRGBColorSpace;
+                t.anisotropy = 4;
+                return t;
+              })()
+            : tex;
           const label = new THREE.Mesh(
             new THREE.CircleGeometry(0.225, 48),
-            artworkSafe(new THREE.MeshStandardMaterial({ map: tex, roughness: 0.92 })),
+            artworkSafe(new THREE.MeshStandardMaterial({ map: labTex, roughness: 0.92 })),
           );
           label.position.z = 0.0041;
           disc.add(label);
@@ -938,7 +968,10 @@ export default function ReleaseTerrain({ releases, visible = true, exiting = fal
       const ANIM_S = reduced ? 0 : 4.6;
 
       const applyAnim = (item, t) => {
-        if (item.kind === "digital") return; // il digitale RESTA FISSO
+        // IL DIGITALE RESTA FISSO: non ha un retro stampato (su Sanity il
+        // coverBack e' vuoto per OW04, 09, 15, 16, 17), quindi un giro di
+        // tre quarti mostrerebbe solo cartone scuro.
+        if (item.kind === "digital") return;
         const g = item.group;
         const lift = bell(t, 0, 0.2, 0.78, 0.97);
         const turn = bell(t, 0.12, 0.42, 0.6, 0.85);
@@ -1072,10 +1105,9 @@ export default function ReleaseTerrain({ releases, visible = true, exiting = fal
           // ginocchio scende a 0.67 e la luce ci mette il doppio ad arrivare
           // al bianco — i mezzi toni restano dove sono, si piega solo la cima.
           uHl: { value: 0.82 },
-          // un filo di contrasto in piu': scendendo con l'esposizione i
-          // mezzi toni si ammucchiavano, e un grigio uniforme legge
-          // "bruciato" quanto un bianco
-          uCon: { value: 1.14 },
+          // il contrasto resta quello di prima: a 1.14 il terreno guadagnava
+          // ma le COVER si impastavano — e il grading passa su tutto
+          uCon: { value: 1.08 },
         }),
         vertexShader: /* glsl */ `
           varying vec2 vUv;
@@ -1229,8 +1261,16 @@ export default function ReleaseTerrain({ releases, visible = true, exiting = fal
           for (const it of items) {
             const lx = Math.sin(it.basePhi) * ARC_R;
             const lz = Math.cos(it.basePhi) * ARC_R;
-            it.groundY = landHeight(lx * cy + lz * sy, -lx * sy + lz * cy - ARC_R);
+            const wx = lx * cy + lz * sy;
+            const wz = -lx * sy + lz * cy - ARC_R;
+            it.groundY = landHeight(wx, wz);
             if (it !== animItem) it.group.position.y = it.groundY;
+            // LA CODA DELL'ANELLO NON SI DISEGNA. I pezzi che la rotazione
+            // ha portato oltre il centro del cerchio stanno dando le spalle
+            // alla camera, a venti unita' di distanza: sono coriandoli che
+            // non appartengono a quello che stai guardando. Il taglio cade
+            // DIETRO la collina, quindi non si vede nessuno sparire.
+            it.group.visible = wz > -ARC_R - 1.5;
           }
         }
 

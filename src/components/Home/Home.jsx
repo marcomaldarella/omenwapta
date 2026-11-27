@@ -9,7 +9,10 @@ import ReleaseTerrain from "@/components/ReleaseTerrain/ReleaseTerrain";
 import { useLookDrift } from "@/lib/useLookDrift";
 import "./home.css";
 
-const SCENES = ["logo", "orbit", "cards"];
+// l'ordine della pill (27.11): marchio, LISTA, curva. La lista e' il
+// catalogo — e' quello che uno cerca — e sta accanto al marchio; la curva
+// e' il giro lungo, e chiude.
+const SCENES = ["logo", "cards", "orbit"];
 const TAGLINE =
   "Electronic music label and multidisciplinary platform, Delft, The Netherlands";
 
@@ -55,13 +58,23 @@ export default function Home({ releases, extraMedia = [] }) {
   // passare dalla pill — comodo per le verifiche e per mandare un link.
   // Valgono anche i nomi parlanti: curve = orbit, land/lista = cards.
   const [scene, setScene] = useState("logo");
+  // PRIMA SI LEGGE, POI SI SCRIVE. I due effetti qui sotto lavorano sulla
+  // stessa query: uno la legge al montaggio, l'altro la riscrive a ogni
+  // cambio di scena. In sviluppo React monta DUE VOLTE, e capitava che la
+  // riscrittura partisse mentre lo stato era ancora "logo" — cancellando il
+  // ?view= prima che l'altro l'avesse letto. Risultato: un link alla lista
+  // apriva il marchio, ma solo a volte. Questo flag tiene la scrittura
+  // ferma finche' la lettura non e' avvenuta.
+  const letto = useRef(false);
   useEffect(() => {
     const alias = { curve: "orbit", land: "cards", lista: "cards", marchio: "logo" };
     const q = new URLSearchParams(location.search).get("view");
     const voluta = alias[q] || q;
     if (voluta && SCENES.includes(voluta)) setScene(voluta);
+    letto.current = true;
   }, []);
   useEffect(() => {
+    if (!letto.current) return;
     const u = new URL(location.href);
     if (scene === "logo") u.searchParams.delete("view");
     else u.searchParams.set("view", scene);
@@ -264,21 +277,21 @@ export default function Home({ releases, extraMedia = [] }) {
             </button>
             <button
               type="button"
-              aria-pressed={scene === "orbit"}
-              onClick={() => switchScene("orbit")}
-              title="Orbit"
-              aria-label="Orbit"
-            >
-              <span className="ow-star" aria-hidden="true"><i /></span>
-            </button>
-            <button
-              type="button"
               aria-pressed={scene === "cards"}
               onClick={() => switchScene("cards")}
               title="Cards"
               aria-label="Cards"
             >
               <span className="ow-lines" aria-hidden="true" />
+            </button>
+            <button
+              type="button"
+              aria-pressed={scene === "orbit"}
+              onClick={() => switchScene("orbit")}
+              title="Orbit"
+              aria-label="Orbit"
+            >
+              <span className="ow-star" aria-hidden="true"><i /></span>
             </button>
           </div>
 

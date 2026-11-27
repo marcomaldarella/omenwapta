@@ -141,10 +141,14 @@ vec3 surfaceColor(vec3 pos, vec3 nor, vec3 rd, float ao, float sha, float dist){
       mat2 L2 = mat2(0.8, 0.6, -0.6, 0.8) * (uGs * 0.052);
       float z1 = owGpair(pos + uGdrift * 0.25, w, L1, uGhA, uGhB);
       float z2 = owGpair(pos * 1.37 + 11.0 + uGdrift * 0.18, w, L2, uGhA, uGhB);
-      gFine = smoothstep(0.34, 0.52, z1);
-      // da 0.18 (quasi pietra nuda) a 1.15 (incrostata): e' l'alternanza,
-      // non la quantita', a far leggere la materia
-      gAmp = mix(0.18, 1.15, smoothstep(0.3, 0.58, z2));
+      // FINESTRE LARGHE. Con soglie strette le zone diventavano PEZZE: un
+      // lobo liscio accanto a uno incrostato, con un confine duro in mezzo,
+      // e il marchio non sembrava piu' un oggetto solo. La materia deve
+      // cambiare, ma appartenendosi: il passaggio e' lungo quanto la zona.
+      gFine = smoothstep(0.28, 0.62, z1);
+      // e la banda si stringe: 0.18 era pietra NUDA accanto a pietra
+      // incrostata, cioe' due materiali diversi sullo stesso corpo
+      gAmp = mix(0.52, 1.12, smoothstep(0.26, 0.66, z2));
     }
     float e = 0.008 / max(uGs, 1.0);
     float h0 = owGrain(pos, w);
@@ -242,6 +246,16 @@ vec3 surfaceColor(vec3 pos, vec3 nor, vec3 rd, float ao, float sha, float dist){
   // da ogni lato, e 0.72 sui fianchi spegnerebbe meta' marchio.
   vec3 stone = uStone * mix(0.88, 1.06, smoothstep(0.25, 0.95, nor.y))
                       * (0.80 + 0.20*ao) * gTono;
+
+  // SFUMATURE GRIGIE. La pietra e' un gesso appena caldo (il bianco puro non
+  // esiste su un minerale), ma non e' uniforme: dove la superficie si e'
+  // CONSUMATA liscia il calore se n'e' andato e resta un grigio cenere, un
+  // filo piu' scuro. Non e' un colore nuovo — e' la stessa pietra
+  // desaturata, quindi il marchio non vira mai e le zone si appartengono.
+  if (uGi > 0.001) {
+    float grigio = clamp(1.0 - (gAmp - 0.52) / 0.6, 0.0, 1.0) * 0.5 * uGi;
+    stone = mix(stone, vec3(dot(stone, vec3(0.3333))) * 0.93, grigio);
+  }
 
   vec3 col = stone * uKeyCol * kd * shadow * uKeyI;
 

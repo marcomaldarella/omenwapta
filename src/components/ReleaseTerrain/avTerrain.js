@@ -273,7 +273,7 @@ uniform float uArcR, uShelfIn, uShelfOut, uRidge;
 // Un tavolato copre a QUALUNQUE azimut.
 float owRidgeH(vec2 w){
   float r = length(vec2(w.x, w.y + uArcR));
-  float k = 1. - smoothstep(uArcR - 4.3, uArcR - 2.5, r);
+  float k = 1. - smoothstep(uArcR - 5.2, uArcR - 2.6, r);
   return k * k * (3. - 2. * k) * uRidge;
 }
 float owRelief(vec2 w){            // w = xz in unita' di SCENA

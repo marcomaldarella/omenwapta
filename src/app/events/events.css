@@ -157,6 +157,13 @@
   width: 100%;
   height: auto;
   display: block;
+  /* L'ALTEZZA DEVE ESSERCI PRIMA DELL'IMMAGINE. Senza, il frame nasce alto
+     zero e il piano WebGL ci si misura sopra: usciva una sbavatura invece
+     della bandiera, e si rimetteva a posto solo ridimensionando la finestra
+     (o ricaricando, con l'immagine gia' in cache). Le locandine sono tutte
+     4:5 — e se un giorno non lo fossero, il piano si rimisura da solo. */
+  aspect-ratio: 4 / 5;
+  object-fit: cover;
 }
 
 /* lo slot vuoto non ha un'immagine che gli dia altezza: gliela diamo noi */

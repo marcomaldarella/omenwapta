@@ -321,6 +321,24 @@ export default function EventPosters({ posters = [], slots = 0 }) {
         for (const item of items) item.rect = null;
       };
 
+      // IL PIANO VA RIMISURATO QUANDO LA LOCANDINA ARRIVA.
+      // Il quad prende la misura dal suo .ev-poster-frame, e un frame la cui
+      // <img> non e' ancora caricata e' alto ZERO: il piano nasceva schiacciato
+      // e restava cosi' finche' non si ridimensionava la finestra. Dal vivo
+      // succedeva sempre — le immagini passano da una funzione serverless e
+      // arrivano dopo — e infatti "funzionava solo al reload", cioe' quando le
+      // immagini erano gia' in cache e il frame aveva subito la sua altezza.
+      const ro = new ResizeObserver((entries) => {
+        for (const e of entries) {
+          const item = items.find((it) => !it.dead && it.frame === e.target);
+          if (!item) continue;
+          item.plane.resize();
+          item.rect = null;
+        }
+      });
+      for (const item of items) ro.observe(item.frame);
+      teardown.push(() => ro.disconnect());
+
       if (pointerFine) {
         window.addEventListener("pointermove", onPointerMove, { passive: true });
         document.addEventListener("pointerleave", onPointerLeave);
