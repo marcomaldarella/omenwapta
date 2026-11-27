@@ -267,9 +267,13 @@ uniform float uArcR, uShelfIn, uShelfOut, uRidge;
 // di toccare la mensola, quindi i pezzi restano in piano.
 // E' un'altezza AGGIUNTA, non un moltiplicatore: deve esserci sempre,
 // qualunque suolo stia girando.
+// MESA, non duna: cima PIATTA e larga, fianchi corti. Una cupola e' alta
+// solo nel suo punto centrale, e le linee di vista verso la coda passano
+// sopra le sue spalle — infatti i dischi di dietro si vedevano lo stesso.
+// Un tavolato copre a QUALUNQUE azimut.
 float owRidgeH(vec2 w){
   float r = length(vec2(w.x, w.y + uArcR));
-  float k = 1. - smoothstep(0., uArcR - 4., r);
+  float k = 1. - smoothstep(uArcR - 4.3, uArcR - 2.5, r);
   return k * k * (3. - 2. * k) * uRidge;
 }
 float owRelief(vec2 w){            // w = xz in unita' di SCENA

@@ -249,12 +249,14 @@ export default function ReleaseTerrain({ releases, visible = true, exiting = fal
       const hAt = (g, ux, uz) => g.Ha(ux, uz, 4.65) + g.Mc(ux, uz) - g.h0;
       // la collina che nasconde la coda dell'anello (owRidgeH nel GLSL):
       // alta 2.6 unita' al centro del cerchio, zero prima della mensola
-      const RIDGE = 2.6;
+      const RIDGE = 4.3;
       const ridgeAt = (x, z) => {
         const r = Math.hypot(x, z + ARC_R);
-        const t = Math.min(1, Math.max(0, r / (ARC_R - 4)));
+        const a = ARC_R - 4.3;
+        const b = ARC_R - 2.5;
+        const t = Math.min(1, Math.max(0, (r - a) / (b - a)));
         const k = 1 - t * t * (3 - 2 * t);
-        return k * RIDGE;
+        return k * k * (3 - 2 * k) * RIDGE;
       };
       const landHeight = (x, z) => {
         const ux = x * UVK + pan.x;
