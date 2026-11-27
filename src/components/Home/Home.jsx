@@ -15,7 +15,25 @@ const TAGLINE =
 
 export default function Home({ releases, extraMedia = [] }) {
   const [hovered, setHovered] = useState(null);
+  // Ogni vista ha il suo indirizzo (26.11): ?view=logo | ?view=orbit |
+  // ?view=cards, cosi' si apre direttamente quella che serve invece di
+  // passare dalla pill — comodo per le verifiche e per mandare un link.
+  // Valgono anche i nomi parlanti: curve = orbit, land/lista = cards.
   const [scene, setScene] = useState("logo");
+  useEffect(() => {
+    const alias = { curve: "orbit", land: "cards", lista: "cards", marchio: "logo" };
+    const q = new URLSearchParams(location.search).get("view");
+    const voluta = alias[q] || q;
+    if (voluta && SCENES.includes(voluta)) setScene(voluta);
+  }, []);
+  useEffect(() => {
+    const u = new URL(location.href);
+    if (scene === "logo") u.searchParams.delete("view");
+    else u.searchParams.set("view", scene);
+    // replace e non push: le viste sono stati della stessa pagina, non
+    // passi di navigazione da ripercorrere col tasto indietro
+    history.replaceState(null, "", u);
+  }, [scene]);
   // true per la durata della corsa del tasto: pilota lo squash del fluido
   const [moving, setMoving] = useState(false);
   const moveTimer = useRef(null);

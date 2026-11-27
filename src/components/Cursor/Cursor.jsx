@@ -176,19 +176,25 @@ export default function Cursor({ hideNative = true }) {
       ctx.setTransform(dpr, 0, 0, dpr, (BOX / 2) * dpr, (BOX / 2) * dpr);
       ctx.clearRect(-BOX / 2, -BOX / 2, BOX, BOX);
       ctx.fillStyle = "#fff";
-      // quadratini PIENI, non pallini (richiesta di Marco 26.11): stessa
-      // taglia ottica, il lato copre il diametro di prima
-      const DOT = 1.6; // mezzo lato del quadratino
-      const quad = (x, y, k) => {
-        const l = DOT * k * 2;
-        ctx.fillRect(x - l / 2, y - l / 2, l, l);
-      };
-      if (ring.cen > 0.02) quad(0, 0, ring.cen);
+      const DOT = 1.6; // raggio base del pallino
+      if (ring.cen > 0.02) {
+        ctx.beginPath();
+        ctx.arc(0, 0, DOT * ring.cen, 0, Math.PI * 2);
+        ctx.fill();
+      }
       if (ring.sat > 0.02) {
         for (let i = 0; i < SATELLITES; i++) {
           // sempre lo stesso anello: il fiore e' raggio stretto + 30 gradi
           const aa = angles[i] + spin + FLOWER.tilt * flower;
-          quad(Math.cos(aa) * ring.radius, Math.sin(aa) * ring.radius, ring.sat);
+          ctx.beginPath();
+          ctx.arc(
+            Math.cos(aa) * ring.radius,
+            Math.sin(aa) * ring.radius,
+            DOT * ring.sat,
+            0,
+            Math.PI * 2,
+          );
+          ctx.fill();
         }
       }
       raf = requestAnimationFrame(tick);

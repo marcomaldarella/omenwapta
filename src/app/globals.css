@@ -213,8 +213,10 @@ main::after {
 }
 
 .site-nav::before {
-  --arm: 6px;
-  --hair: 1px;
+  /* QUADRATINI PIENI ai quattro angoli (26.11): erano parentesi angolari a
+     due bracci, Marco li vuole quadrati — quattro tessere uguali, stessa
+     taglia su tutti e quattro gli spigoli */
+  --sq: 4px;
   content: "";
   position: absolute;
   inset: -7px -9px;
@@ -227,21 +229,13 @@ main::after {
     linear-gradient(currentColor, currentColor),
     linear-gradient(currentColor, currentColor),
     linear-gradient(currentColor, currentColor),
-    linear-gradient(currentColor, currentColor),
-    linear-gradient(currentColor, currentColor),
-    linear-gradient(currentColor, currentColor),
-    linear-gradient(currentColor, currentColor),
     linear-gradient(currentColor, currentColor);
   background-size:
-    var(--arm) var(--hair), var(--hair) var(--arm),
-    var(--arm) var(--hair), var(--hair) var(--arm),
-    var(--arm) var(--hair), var(--hair) var(--arm),
-    var(--arm) var(--hair), var(--hair) var(--arm);
+    var(--sq) var(--sq), var(--sq) var(--sq),
+    var(--sq) var(--sq), var(--sq) var(--sq);
   background-position:
-    left top, left top,
-    right top, right top,
-    left bottom, left bottom,
-    right bottom, right bottom;
+    left top, right top,
+    left bottom, right bottom;
   transition:
     opacity 0.18s ease,
     transform 0.3s cubic-bezier(0.2, 0.7, 0.2, 1);
