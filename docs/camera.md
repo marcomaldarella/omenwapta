@@ -11,7 +11,7 @@ sopra il render.
 | cosa | valore (three.js, Y-up) |
 |---|---|
 | posizione | `(0.10, 1.18, 4.60)` |
-| punto guardato | `(0.16, 0.84, 0.00)` |
+| punto guardato | `(0.0, 0.84, 0.00)` |
 | FOV **verticale** | `32°` |
 | roll attorno all'asse di vista | `-1.604°` (`-0.028 rad`) |
 | near / far | `0.1` / `120` |

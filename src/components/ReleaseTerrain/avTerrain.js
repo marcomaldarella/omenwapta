@@ -270,6 +270,7 @@ float owRelief(vec2 w){            // w = xz in unita' di SCENA
 export const AV_HEIGHT_GLSL = /* glsl */ `
 uniform sampler2D uHa, uAa, uHb, uAb;
 uniform float uAmp, uAmpB, uMac, uSc, uHL, uH0, uAV, uTS, uBl;
+uniform vec2 uPan;   // il volo: di quanto e' scorsa la terra sotto la scena
 
 // index.html:3890 — IL MORPH DEL SUOLO. A|V tiene SEMPRE DUE suoli in
 // macchina e li dissolve uno nell'altro: non e' la camera che si sposta su
@@ -301,18 +302,25 @@ float Mc(vec2 p){
   float h = mix(ha, hb, b);
   return pow(clamp((h - .22) / .78, 0., 1.), 1.7) * uMac;
 }
-// index.html:3925  H() + la nostra maschera e il centraggio sullo zero
+// index.html:3925  H() + la nostra maschera e il centraggio sullo zero.
+// uPan e' il VOLO: la terra scorre sotto la scena. Scorre la MATERIA, non la
+// maschera — la mensola su cui stanno i dischi deve restare dov'e', o la
+// fila si ritroverebbe su un pendio.
 float H(vec2 p, float l){
-  return (Ha(p, l) + Mc(p) - uH0) * owRelief(p * (uAV / uSc));
+  vec2 q = p + uPan;
+  return (Hd(q, l) + Mc(q) - uH0) * owRelief(p * (uAV / uSc));
 }
 // solo lo strato macro, mascherato: e' quello che porta la GEOMETRIA
-float Hgeo(vec2 p){ return (Mc(p) - uH0) * owRelief(p * (uAV / uSc)); }
+float Hgeo(vec2 p){ return (Mc(p + uPan) - uH0) * owRelief(p * (uAV / uSc)); }
 `;
 
 // il modello di luce: tutto quello che in A|V sta fra index.html:3968 e 3963
 export const AV_LAND_GLSL = /* glsl */ `
 uniform vec3 uTint, uAcc, uL, uHaze;
 uniform float uPx, uFoc, uDk, uDs, uT, uA;
+// la superficie fine: una pietra a se', non il terreno (vedi detailTexture)
+uniform sampler2D uDh, uDa;
+uniform float uTD;
 uniform vec2 uWd;
 uniform sampler2D uNz;
 
@@ -344,23 +352,23 @@ AvLand avLand(vec3 P, vec3 rd, float t, float shDisc){
   // quindi niente moire' a coste
   float alD = 1., roD = .627;   // index.html:4040 MIN.zr = 160/255
   {
-    float TD = uTS;
+    float TD = uTD;
     vec2 d1 = uv * uDs;
     vec2 d2 = mat2(.8,.6,-.6,.8) * uv * uDs * .31 + .37;
     float l1 = log2(max(1., t * uPx * uDs * TD));
     float l2 = log2(max(1., t * uPx * uDs * .31 * TD));
     float e1 = max(1. / TD, t * uPx * uDs * 1.2);
-    float gx = textureLod(uHa, d1 + vec2(e1,0.), l1).r - textureLod(uHa, d1 - vec2(e1,0.), l1).r;
-    float gz = textureLod(uHa, d1 + vec2(0.,e1), l1).r - textureLod(uHa, d1 - vec2(0.,e1), l1).r;
+    float gx = textureLod(uDh, d1 + vec2(e1,0.), l1).r - textureLod(uDh, d1 - vec2(e1,0.), l1).r;
+    float gz = textureLod(uDh, d1 + vec2(0.,e1), l1).r - textureLod(uDh, d1 - vec2(0.,e1), l1).r;
     float e2 = max(1. / TD, t * uPx * uDs * .31 * 1.2);
     vec2 g2 = vec2(
-      textureLod(uHa, d2 + vec2(e2,0.), l2).r - textureLod(uHa, d2 - vec2(e2,0.), l2).r,
-      textureLod(uHa, d2 + vec2(0.,e2), l2).r - textureLod(uHa, d2 - vec2(0.,e2), l2).r);
+      textureLod(uDh, d2 + vec2(e2,0.), l2).r - textureLod(uDh, d2 - vec2(e2,0.), l2).r,
+      textureLod(uDh, d2 + vec2(0.,e2), l2).r - textureLod(uDh, d2 - vec2(0.,e2), l2).r);
     g2 = mat2(.8,-.6,.6,.8) * g2;
     n = normalize(n + vec3(-(gx/e1*.0011 + g2.x/e2*.0026), 0., -(gz/e1*.0011 + g2.y/e2*.0026)) * uDk);
-    float aM = max(.06, textureLod(uAa, d1, 9.).r);
-    float a1 = textureLod(uAa, d1, l1).r / aM;
-    float a2 = textureLod(uAa, d2, l2).r / aM;
+    float aM = max(.06, textureLod(uDa, d1, 9.).r);
+    float a1 = textureLod(uDa, d1, l1).r / aM;
+    float a2 = textureLod(uDa, d2, l2).r / aM;
     alD = mix(1., clamp(a1*.6 + a2*.4, .35, 1.9), .75 * uDk);
   }
   float bl = wb(uv);   // a che punto sta il passaggio fra i due suoli
@@ -662,6 +670,80 @@ export function avH(g, ux, uz, lod) {
   const a = g.A.Ha(ux, uz, lod) + g.A.Mc(ux, uz);
   if (!g.e) return a;
   return a + (g.B.Ha(ux, uz, lod) + g.B.Mc(ux, uz) - a) * g.e;
+}
+
+// ---------------------------------------------------------------------------
+//  LA SUPERFICIE FINE (A|V: uDh/uDa, "the land's fine surface is a scanned
+//  stone", index.html:3901).
+//
+//  A|V per il dettaglio ravvicinato NON usa il terreno: usa la SCANSIONE di
+//  una pietra, stesa a due taglie. Noi all'inizio ci avevamo messo la stessa
+//  heightmap erosa, e si vedeva: le sue creste hanno una DIREZIONE, e una
+//  direzione ripetuta tredici volte e guardata di striscio stampa un
+//  tessuto a coste su tutto il suolo — lo stesso moire' che il 26.11 ci
+//  aveva fatto spegnere la normal map.
+//  Questa invece e' ISOTROPA per costruzione: rumore a valore su quattro
+//  ottave con reticolo PERIODICO (si ripete senza giunta) e nessuna
+//  direzione privilegiata. Non ha un verso, quindi non puo' fare coste.
+// ---------------------------------------------------------------------------
+export function detailTexture(THREE, N = 512) {
+  const hash = (x, y, p) => {
+    // il reticolo si chiude su se stesso: niente giunta nel tiling
+    const xi = ((x % p) + p) % p;
+    const yi = ((y % p) + p) % p;
+    let h = (Math.imul(xi, 374761393) + Math.imul(yi, 668265263)) | 0;
+    h = Math.imul(h ^ (h >>> 13), 1274126177);
+    return ((h ^ (h >>> 16)) >>> 0) / 4294967296;
+  };
+  const vnoise = (x, y, p) => {
+    const xi = Math.floor(x);
+    const yi = Math.floor(y);
+    const xf = x - xi;
+    const yf = y - yi;
+    const u = xf * xf * (3 - 2 * xf);
+    const v = yf * yf * (3 - 2 * yf);
+    const a = hash(xi, yi, p);
+    const b = hash(xi + 1, yi, p);
+    const c = hash(xi, yi + 1, p);
+    const d = hash(xi + 1, yi + 1, p);
+    return a + (b - a) * u + (c - a) * v + (a - b - c + d) * u * v;
+  };
+  const h = new Uint8Array(N * N);
+  const a = new Uint8Array(N * N);
+  for (let y = 0; y < N; y++) {
+    for (let x = 0; x < N; x++) {
+      const u = x / N;
+      const v = y / N;
+      let s = 0;
+      let amp = 0.5;
+      let f = 8;
+      for (let o = 0; o < 4; o++) {
+        s += vnoise(u * f, v * f, f) * amp;
+        amp *= 0.5;
+        f *= 2;
+      }
+      // un filo di "grumo": la grana non e' gaussiana, ha dei granelli
+      const grani = Math.pow(vnoise(u * 96, v * 96, 96), 2.2);
+      const val = Math.min(1, s * 0.86 + grani * 0.2);
+      h[y * N + x] = Math.round(val * 255);
+      // il tono e' un'altra ottava, decorrelata: chiazze di polvere chiara
+      a[y * N + x] = Math.round(
+        Math.min(1, 0.42 + vnoise(u * 5 + 3.7, v * 5 + 1.3, 5) * 0.55) * 255,
+      );
+    }
+  }
+  const mk = (data) => {
+    const t = new THREE.DataTexture(data, N, N, THREE.RedFormat, THREE.UnsignedByteType);
+    t.wrapS = t.wrapT = THREE.RepeatWrapping;
+    t.magFilter = THREE.LinearFilter;
+    t.minFilter = THREE.LinearMipmapLinearFilter;
+    t.generateMipmaps = true;
+    t.anisotropy = 8;
+    t.colorSpace = THREE.NoColorSpace;
+    t.needsUpdate = true;
+    return t;
+  };
+  return { size: N, hTex: mk(h), aTex: mk(a) };
 }
 
 // ---------------------------------------------------------------------------

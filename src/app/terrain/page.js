@@ -27,6 +27,7 @@ import {
   AV_GRADE_FS,
   avGradeUniforms,
   avGrounds,
+  detailTexture,
   loadGround,
   noiseTexture,
   sunDir,
@@ -250,6 +251,12 @@ export default function TerrainSolo() {
         uBl: { value: 0 },
         uAmpB: { value: AV.AMP },
         uNz: { value: noiseTexture(THREE) },
+        // la pietra fine, isotropa (vedi detailTexture): con la heightmap al
+        // suo posto il dettaglio ravvicinato faceva coste
+        uDh: { value: null },
+        uDa: { value: null },
+        uTD: { value: 512 },
+        uPan: { value: new THREE.Vector2() },
         uAmp: { value: AV.AMP },
         uMac: { value: AV.MAC },
         uMh: { value: AV.MH },
@@ -281,6 +288,10 @@ export default function TerrainSolo() {
         uShelfIn: { value: 0 },
         uShelfOut: { value: 1 },
       };
+
+      const det = detailTexture(THREE, 512);
+      uniforms.uDh.value = det.hTex;
+      uniforms.uDa.value = det.aTex;
 
       const mat = new THREE.ShaderMaterial({
         glslVersion: THREE.GLSL3,

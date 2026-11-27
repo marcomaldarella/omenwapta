@@ -55,6 +55,20 @@
   transform-origin: 50% 50%;
 }
 
+/* Da TELEFONO in cima c'e' gia' il lettering, e aprendo il menu le voci
+   scendono proprio dove stanno queste righe: l'informazione del disco si
+   sposta sotto, con il titolo su due righe se serve. */
+@media (pointer: coarse) {
+  .rt-info {
+    top: 92px;
+    max-width: 86vw;
+  }
+  .rt-title {
+    font-size: 17px;
+    max-width: 86vw;
+  }
+}
+
 /* La grana e la vignetta NON stanno piu' qui: le fa il passaggio di grading
    di A|V dentro il render (avTerrain.js, AV_GRADE_FS). Quella in CSS era
    fissa e fuori dalla luce; questa nasce nella luminanza e cambia a ogni
