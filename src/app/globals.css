@@ -193,6 +193,44 @@ main::after {
   transition-delay: 0.09s;
 }
 
+/* ...e OGNI VOCE ha i suoi. Le quattro tessere grandi inquadrano il menu
+   intero; queste quattro, piu' piccole, stanno agli angoli della singola
+   voce — lo stesso segno a due scale, come le crocette di taglio di un
+   esecutivo che si ripetono sul foglio e sul singolo elemento.
+   Un solo pseudo-elemento, quattro sfondi: niente nodi in piu'. */
+.site-nav a {
+  position: relative;
+}
+
+.site-nav a::after {
+  --sq: 2px;
+  content: "";
+  position: absolute;
+  inset: -5px -6px;
+  opacity: 0;
+  background-repeat: no-repeat;
+  background-image:
+    linear-gradient(currentColor, currentColor),
+    linear-gradient(currentColor, currentColor),
+    linear-gradient(currentColor, currentColor),
+    linear-gradient(currentColor, currentColor);
+  background-size:
+    var(--sq) var(--sq), var(--sq) var(--sq),
+    var(--sq) var(--sq), var(--sq) var(--sq);
+  background-position:
+    left top, right top,
+    left bottom, right bottom;
+  transition: opacity 0.2s ease;
+  pointer-events: none;
+}
+
+.site-header:hover .site-nav a::after,
+.site-header:focus-within .site-nav a::after,
+.site-header[data-open] .site-nav a::after {
+  /* piu' tenui delle quattro grandi: inquadrano, non reggono */
+  opacity: 0.38;
+}
+
 /* ────────────────────────────────────────────────────────────────── MIRINO
    Col menu aperto, quattro squadrette gli si chiudono attorno. Non una
    scatola: una scatola trasformerebbe la barra in un bottone. Solo gli ANGOLI,
@@ -248,20 +286,68 @@ main::after {
   transition-delay: 0.14s;
 }
 
-/* niente hover su touch: le voci restano sempre visibili */
+/* ---------------------------------------------------------------- TELEFONO
+   La barra stava in BASSO, dove sta anche lo switch delle viste: su uno
+   schermo stretto le due cose finivano una sull'altra (il pill passava
+   sotto "Releases Events Bandcamp"). Qui la barra sale in CIMA, il
+   lettering e' centrato, e le voci non sono piu' sempre aperte: escono al
+   TOCCO sul lettering, che su un telefono e' l'unico gesto disponibile —
+   l'hover non esiste. Sotto resta solo lo switch, da solo. */
 @media (pointer: coarse) {
+  .site-header {
+    top: 0;
+    bottom: auto;
+    flex-direction: column;
+    justify-content: flex-start;
+    align-items: center;
+    gap: 0;
+    padding: 16px 16px 10px;
+  }
+
+  .site-nav {
+    /* chiuso: altezza zero, cosi' non tiene posto e niente si sposta
+       quando si apre — e' il menu che scende sopra la scena */
+    gap: 20px;
+    max-height: 0;
+    overflow: hidden;
+    margin-top: 0;
+    transition:
+      max-height 0.32s cubic-bezier(0.2, 0.7, 0.2, 1),
+      margin-top 0.32s cubic-bezier(0.2, 0.7, 0.2, 1);
+  }
+
+  .site-header[data-open] .site-nav {
+    max-height: 40px;
+    margin-top: 14px;
+  }
+
   .site-nav a {
+    opacity: 0;
+    transform: translateY(-6px);
+    pointer-events: none;
+    transition:
+      opacity 0.2s ease,
+      transform 0.26s cubic-bezier(0.2, 0.7, 0.2, 1);
+  }
+
+  .site-header[data-open] .site-nav a {
     opacity: 1;
     transform: none;
     pointer-events: auto;
   }
+  /* una alla volta, come sul desktop */
+  .site-header[data-open] .site-nav a:nth-child(2) { transition-delay: 0.05s; }
+  .site-header[data-open] .site-nav a:nth-child(3) { transition-delay: 0.1s; }
 
-  /* col menu sempre aperto il mirino e' sempre al suo posto: non c'e' nessun
-     gesto da raccontare, quindi non si anima */
+  /* il mirino attorno al menu non si anima: non c'e' nessun gesto da
+     raccontare, il menu o c'e' o non c'e' */
   .site-nav::before {
-    opacity: 0.5;
+    opacity: 0;
     transform: none;
-    transition: none;
+    transition: opacity 0.2s ease;
+  }
+  .site-header[data-open] .site-nav::before {
+    opacity: 0.5;
   }
 }
 

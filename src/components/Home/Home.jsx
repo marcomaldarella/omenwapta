@@ -15,6 +15,41 @@ const TAGLINE =
 
 export default function Home({ releases, extraMedia = [] }) {
   const [hovered, setHovered] = useState(null);
+  // il menu aperto a tocco (solo telefono: sul desktop lo fa l'hover)
+  const [navOpen, setNavOpen] = useState(false);
+  // LA LUCE DELLO SWITCH SEGUE LA MANO. Il pill e' un pezzo di metallo in
+  // una stanza buia: il riflesso non puo' stare fermo mentre tu ti muovi.
+  // Due variabili CSS (--mx/--my) scritte dal puntatore, in coordinate del
+  // pill e non clampate allo 0..1: cosi' la lama di luce comincia a
+  // spostarsi gia' quando la mano si avvicina, non solo quando ci passa
+  // sopra. Si scrive una volta per fotogramma — un setState a 60Hz qui
+  // sarebbe un massacro.
+  const switchRef = useRef(null);
+  useEffect(() => {
+    const el = switchRef.current;
+    if (!el || matchMedia("(pointer: coarse)").matches) return;
+    let raf = 0;
+    let px = 0.5;
+    let py = 0.5;
+    const scrivi = () => {
+      raf = 0;
+      el.style.setProperty("--mx", px.toFixed(3));
+      el.style.setProperty("--my", py.toFixed(3));
+    };
+    const onMove = (e) => {
+      const r = el.getBoundingClientRect();
+      // fuori dal pill la coordinata continua, ma si ferma a due larghezze:
+      // oltre, il riflesso sarebbe gia' uscito di scena
+      px = Math.max(-1, Math.min(2, (e.clientX - r.left) / r.width));
+      py = Math.max(-1, Math.min(2, (e.clientY - r.top) / r.height));
+      if (!raf) raf = requestAnimationFrame(scrivi);
+    };
+    window.addEventListener("pointermove", onMove, { passive: true });
+    return () => {
+      window.removeEventListener("pointermove", onMove);
+      if (raf) cancelAnimationFrame(raf);
+    };
+  }, []);
   // Ogni vista ha il suo indirizzo (26.11): ?view=logo | ?view=orbit |
   // ?view=cards, cosi' si apre direttamente quella che serve invece di
   // passare dalla pill — comodo per le verifiche e per mandare un link.
@@ -138,8 +173,21 @@ export default function Home({ releases, extraMedia = [] }) {
         <Background logo={false} liquid engineRef={bgEngineRef} />
       </div>
       <main className={`home-main ${leaving ? "is-leaving" : ""}`}>
-        <header className="site-header">
-          <a className="wordmark" href="/" aria-label="Omen Wapta">
+        {/* Da TELEFONO il lettering non e' un link alla home (ci sei gia'):
+            e' il tasto che APRE il menu. Sul desktop resta un link e le voci
+            escono sull'hover, come prima. */}
+        <header className="site-header" data-open={navOpen || undefined}>
+          <a
+            className="wordmark"
+            href="/"
+            aria-label="Omen Wapta"
+            aria-expanded={navOpen}
+            onClick={(e) => {
+              if (!matchMedia("(pointer: coarse)").matches) return;
+              e.preventDefault();
+              setNavOpen((v) => !v);
+            }}
+          >
             <span className="wordmark-art" aria-hidden="true" />
           </a>
           <nav className="site-nav">
@@ -197,6 +245,7 @@ export default function Home({ releases, extraMedia = [] }) {
           </div>
 
           <div
+            ref={switchRef}
             className="view-switch"
             style={{ "--seg": sceneIndex }}
             data-moving={moving || undefined}
@@ -211,7 +260,7 @@ export default function Home({ releases, extraMedia = [] }) {
               title="Mark"
               aria-label="Mark"
             >
-              <span className="ow-glyph" aria-hidden="true" />
+              <span className="ow-glyph" aria-hidden="true"><i /></span>
             </button>
             <button
               type="button"
@@ -220,7 +269,7 @@ export default function Home({ releases, extraMedia = [] }) {
               title="Orbit"
               aria-label="Orbit"
             >
-              <span className="ow-star" aria-hidden="true" />
+              <span className="ow-star" aria-hidden="true"><i /></span>
             </button>
             <button
               type="button"
