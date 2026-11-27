@@ -27,8 +27,8 @@
   display: grid;
   grid-template-areas: "stack";
   justify-items: center;
-  padding-top: 84px;
-  padding-bottom: 14px;
+  padding-top: 26px;
+  padding-bottom: 10px;
   text-align: center;
 }
 
@@ -42,16 +42,19 @@
 
 @media (max-width: 900px) {
   .catalogue-head {
-    padding-top: 70px;
+    padding-top: 18px;
   }
 }
 
 .catalogue-grid {
-  margin-top: 6vh;
+  /* TRE per riga: a quattro le copertine stavano a 320 px su uno schermo
+     normale e l'artwork non si leggeva piu'. E la griglia comincia subito
+     sotto il titolo — non c'e' niente da far respirare, sopra. */
+  margin-top: 18px;
   list-style: none;
   display: grid;
-  grid-template-columns: repeat(4, 1fr);
-  gap: 28px 12px;
+  grid-template-columns: repeat(3, 1fr);
+  gap: 30px 14px;
 }
 
 @media (max-width: 1000px) {

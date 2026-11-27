@@ -68,15 +68,18 @@ const EVENTI = [
     lineup: ["Laima Adelaide (live)", "Marco Maldarella", "Woody92 & Floid (hybrid)", "BLUME"],
     about:
       "OstGut GmbH presenta: Omen Wapta in Säule.\nAm Wriezener Bahnhof 70, Friedrichshain, 10243 Berlin.",
-    poster: null, // il file non e' ancora su disco
+    poster: "/Users/marcomaldarella/Documents/omenwapta-saule.png",
   },
 ];
 
 for (const e of EVENTI) {
   let posterRef = null;
-  if (e.poster && existsSync(DL + e.poster)) {
-    const asset = await client.assets.upload("image", createReadStream(DL + e.poster), {
-      filename: `${e.slug}.jpg`,
+  // il percorso puo' essere assoluto (un file gia' sistemato altrove) o il
+  // solo nome, e allora si cerca in Downloads
+  const path = e.poster?.startsWith("/") ? e.poster : DL + e.poster;
+  if (e.poster && existsSync(path)) {
+    const asset = await client.assets.upload("image", createReadStream(path), {
+      filename: `${e.slug}${path.slice(path.lastIndexOf("."))}`,
     });
     posterRef = { _type: "image", asset: { _type: "reference", _ref: asset._id } };
     console.log("  locandina:", asset._id);

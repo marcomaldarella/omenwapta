@@ -1,5 +1,4 @@
 import { client } from "@/sanity/client";
-import LogoExtrude from "@/components/LogoExtrude/LogoExtrude";
 import "./releases.css";
 
 export const metadata = {
@@ -40,9 +39,12 @@ export default async function ReleasesPage() {
         </nav>
       </header>
 
+      {/* niente marchio 3D qui (27.11): teneva 420 px di altezza solo per
+          stare dietro a una parola, e il catalogo cominciava sotto la piega.
+          Il marchio e' la home; questa e' una lista, e una lista comincia
+          subito. */}
       <header className="catalogue-head">
         <h1 className="catalogue-title">Releases</h1>
-        <LogoExtrude className="catalogue-mark" />
       </header>
 
       <ul className="catalogue-grid">

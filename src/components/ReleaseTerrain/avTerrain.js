@@ -264,7 +264,17 @@ float owRelief(vec2 w){            // w = xz in unita' di SCENA
   // mai smoothstep(hi,lo,x): edge0>edge1 e' UNDEFINED in GLSL
   float shelf = smoothstep(uShelfIn, uShelfOut, abs(r - uArcR));
   float far   = clamp((-w.y - 2.) / 14., 0., 1.);
-  return (0.42 + 0.58 * inner) * (0.10 + 0.90 * shelf) * (1. + far * 0.9);
+  // il pavimento della mensola era al 10%: sotto i dischi il terreno
+  // diventava una tavola e tutta la meta' bassa del quadro leggeva piatta.
+  // A 0.26 il rilievo si sente anche li' — i pezzi continuano a stare in
+  // piano perche' la quota la prendono da qui, non da uno zero per decreto
+  // IL BORDO LONTANO SI SPIANA. Il piano finisce a -75 e quel taglio e'
+  // l'orizzonte: col terreno che scorre, la quota al bordo cambia e la
+  // linea dell'orizzonte si alza e si abbassa — di fronte al cielo nero
+  // legge come una fascia che respira, ed e' orrenda. Negli ultimi 14 di
+  // profondita' il rilievo va a zero: il taglio resta fermo e piatto.
+  float orlo = 1. - smoothstep(58., 72., -w.y);
+  return (0.42 + 0.58 * inner) * (0.26 + 0.74 * shelf) * (1. + far * 0.9) * orlo;
 }`;
 
 export const AV_HEIGHT_GLSL = /* glsl */ `
@@ -353,10 +363,21 @@ AvLand avLand(vec3 P, vec3 rd, float t, float shDisc){
   float alD = 1., roD = .627;   // index.html:4040 MIN.zr = 160/255
   {
     float TD = uTD;
+    // DI STRISCIO IL DETTAGLIO VA SPENTO. Con lo sguardo quasi parallelo al
+    // suolo l'impronta di un texel diventa lunghissima in una direzione e
+    // cortissima nell'altra; il livello di mip qui si calcola ISOTROPO e
+    // l'anisotropo dell'hardware arriva solo fino a 8, quindi quello che
+    // resta sono bande orizzontali — le "righe" sul terreno. Qui si sfoca
+    // in proporzione all'angolo e si toglie peso: dove non si puo'
+    // campionare bene, meglio niente dettaglio che un motivo.
+    float graze = 1. - clamp(dot(n, -rd), 0., 1.);
+    float gb = graze * graze;
+    float lod_g = gb * 3.4;
+    float dkG = uDk * (1. - .72 * gb);
     vec2 d1 = uv * uDs;
     vec2 d2 = mat2(.8,.6,-.6,.8) * uv * uDs * .31 + .37;
-    float l1 = log2(max(1., t * uPx * uDs * TD));
-    float l2 = log2(max(1., t * uPx * uDs * .31 * TD));
+    float l1 = log2(max(1., t * uPx * uDs * TD)) + lod_g;
+    float l2 = log2(max(1., t * uPx * uDs * .31 * TD)) + lod_g;
     float e1 = max(1. / TD, t * uPx * uDs * 1.2);
     float gx = textureLod(uDh, d1 + vec2(e1,0.), l1).r - textureLod(uDh, d1 - vec2(e1,0.), l1).r;
     float gz = textureLod(uDh, d1 + vec2(0.,e1), l1).r - textureLod(uDh, d1 - vec2(0.,e1), l1).r;
@@ -365,11 +386,11 @@ AvLand avLand(vec3 P, vec3 rd, float t, float shDisc){
       textureLod(uDh, d2 + vec2(e2,0.), l2).r - textureLod(uDh, d2 - vec2(e2,0.), l2).r,
       textureLod(uDh, d2 + vec2(0.,e2), l2).r - textureLod(uDh, d2 - vec2(0.,e2), l2).r);
     g2 = mat2(.8,-.6,.6,.8) * g2;
-    n = normalize(n + vec3(-(gx/e1*.0011 + g2.x/e2*.0026), 0., -(gz/e1*.0011 + g2.y/e2*.0026)) * uDk);
+    n = normalize(n + vec3(-(gx/e1*.0011 + g2.x/e2*.0026), 0., -(gz/e1*.0011 + g2.y/e2*.0026)) * dkG);
     float aM = max(.06, textureLod(uDa, d1, 9.).r);
     float a1 = textureLod(uDa, d1, l1).r / aM;
     float a2 = textureLod(uDa, d2, l2).r / aM;
-    alD = mix(1., clamp(a1*.6 + a2*.4, .35, 1.9), .75 * uDk);
+    alD = mix(1., clamp(a1*.6 + a2*.4, .35, 1.9), .75 * dkG);
   }
   float bl = wb(uv);   // a che punto sta il passaggio fra i due suoli
 
@@ -509,11 +530,18 @@ void main(){
   // index.html:1620 — la grana nasce nella luce, nuova a ogni fotogramma
   {
     float Lg = dot(max(c, 0.), vec3(.2126,.7152,.0722));
-    vec2 gp = floor(px0) + vec2(uFr*17.31, uFr*7.13);
+    // LE COORDINATE DEL RUMORE VANNO TENUTE PICCOLE. mh() fa
+    // 'fract(p*443.897)': con px fino a 2880 e il contatore dei fotogrammi
+    // sopra, il prodotto arriva al milione, e a quell'ordine un float32 non
+    // ha piu' cifre sotto la virgola — il fract smette di essere casuale e
+    // la grana si organizza in TRATTINI regolari, che di striscio sul suolo
+    // leggono come righe. Il modulo riporta tutto sotto 256 e il rumore
+    // torna rumore (si ripete ogni 256 px: non si vede, e' grana).
+    vec2 gp = mod(floor(px0) + vec2(uFr*17.31, uFr*7.13), 256.);
     float gn = mh(gp) + mh(gp+vec2(.37,1.91)) - 1.;
-    float cl = mvn(px0*.45 + vec2(uFr*3.1, uFr*1.7)) - .5;
+    float cl = mvn(mod(px0*.45 + vec2(uFr*3.1, uFr*1.7), 256.)) - .5;
     c += (gn*.75 + cl*.7) * (.05*sqrt(Lg) + .01) * uGrain
-       * (vec3(1.) + vec3(-.12,0.,.14) * (mh(gp+3.3) - .5));
+       * (vec3(1.) + vec3(-.12,0.,.14) * (mh(gp + 3.3) - .5));
     c = max(c, 0.);
   }
 

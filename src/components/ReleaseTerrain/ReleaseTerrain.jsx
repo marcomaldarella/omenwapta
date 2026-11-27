@@ -219,8 +219,8 @@ export default function ReleaseTerrain({ releases, visible = true, exiting = fal
       // terreno). Tiene piatta la MENSOLA anulare su cui gira l'arco dei
       // dischi e lascia salire il rilievo dietro, verso l'orizzonte.
       // Identica a owRelief() nel GLSL: se tocchi qui, tocca anche la'.
-      const SHELF_IN = 0.75;
-      const SHELF_OUT = 2.8;
+      const SHELF_IN = 0.6;
+      const SHELF_OUT = 2.4;
       const relief = (x, z) => {
         const r = Math.hypot(x, z + ARC_R);
         const inner = 1 - Math.min(1, Math.max(0, (r - (ARC_R - 5.5)) / 3.9));
@@ -230,7 +230,10 @@ export default function ReleaseTerrain({ releases, visible = true, exiting = fal
         );
         const shelf = s * s * (3 - 2 * s);
         const far = Math.min(1, Math.max(0, (-z - 2) / 14));
-        return (0.42 + 0.58 * inner) * (0.1 + 0.9 * shelf) * (1 + far * 0.9);
+        // il bordo lontano si spiana: vedi owRelief in avTerrain.js
+        const e = Math.min(1, Math.max(0, (-z - 58) / 14));
+        const orlo = 1 - e * e * (3 - 2 * e);
+        return (0.42 + 0.58 * inner) * (0.26 + 0.74 * shelf) * (1 + far * 0.9) * orlo;
       };
       // scena -> uv della heightmap: p = xz * uSc / AV_UNIT (A|V: uv = P.xz*uSc)
       const UVK = AV.SC / AV_UNIT;
@@ -305,8 +308,10 @@ export default function ReleaseTerrain({ releases, visible = true, exiting = fal
           // index.html:3963 — A|V scrive col*uA. Da noi il terreno e' lo
           // SFONDO della home scura, quindi uA sta molto piu' basso del suo.
           // 0.12 era tarato con la tinta quasi bianca di Ember; ora la
-          // pietra e' antracite (.4) e il livello va rifatto: 0.12*.95/.4
-          uA: { value: 0.285 },
+          // pietra e' antracite (.4) e il livello va rifatto: 0.12*.95/.4.
+          // 27.11: ancora troppo cupo di suo — il quadro e' quasi tutto
+          // terreno e a 0.285 restava una lastra scura. 0.42.
+          uA: { value: 0.42 },
           uWd: { value: new THREE.Vector2(0, 0) },
         },
       ]);
@@ -398,6 +403,108 @@ export default function ReleaseTerrain({ releases, visible = true, exiting = fal
       landMesh.castShadow = false;
       scene.add(landMesh);
 
+      // ---- POLVERE IN SOSPENSIONE -----------------------------------------
+      // Fra la camera e il terreno non c'era NIENTE, e un vuoto perfetto fa
+      // sembrare il fondo un fondale dipinto: e' la materia nell'aria a dire
+      // che c'e' spazio. Qui sono granelli veri, non una foschia: piu' fitti
+      // in basso (cadono), con la loro deriva, e si accendono quando il sole
+      // li prende di taglio — una polvere si vede CONTROLUCE, e infatti nel
+      // frammento la luminosita' cresce col prodotto fra sguardo e sole.
+      // Additiva e senza scrittura in profondita': non devono occludere i
+      // dischi, solo velarli.
+      const dust = (() => {
+        const N = coarse ? 420 : 1500;
+        const BX = 30;
+        const BZ = 26;
+        const BY = 3.4;
+        const pos = new Float32Array(N * 3);
+        const siz = new Float32Array(N);
+        const vel = new Float32Array(N * 3);
+        let seed = 20261127;
+        const rnd = () => {
+          seed = (seed * 1664525 + 1013904223) >>> 0;
+          return seed / 4294967296;
+        };
+        for (let i = 0; i < N; i++) {
+          pos[i * 3] = (rnd() - 0.5) * BX * 2;
+          // esponente 2.4: la polvere sta in basso, non sospesa a mezz'aria
+          pos[i * 3 + 1] = Math.pow(rnd(), 2.4) * BY;
+          pos[i * 3 + 2] = -BZ * rnd() + 4;
+          siz[i] = 0.5 + Math.pow(rnd(), 3) * 2.6;
+          vel[i * 3] = 0.05 + rnd() * 0.09;
+          vel[i * 3 + 1] = (rnd() - 0.42) * 0.016;
+          vel[i * 3 + 2] = (rnd() - 0.5) * 0.03;
+        }
+        const g = new THREE.BufferGeometry();
+        g.setAttribute("position", new THREE.BufferAttribute(pos, 3));
+        g.setAttribute("aSize", new THREE.BufferAttribute(siz, 1));
+        const m = new THREE.ShaderMaterial({
+          uniforms: {
+            uPxScale: { value: 1 },
+            uL: { value: new THREE.Vector3(0, 1, 0) },
+            uCol: { value: new THREE.Vector3(1.0, 0.95, 0.88) },
+            uI: { value: 0.75 },
+          },
+          transparent: true,
+          depthWrite: false,
+          blending: THREE.AdditiveBlending,
+          vertexShader: /* glsl */ `
+            attribute float aSize;
+            uniform float uPxScale;
+            uniform vec3 uL;
+            varying float vA;
+            void main(){
+              vec4 mv = modelViewMatrix * vec4(position, 1.0);
+              float d = -mv.z;
+              gl_PointSize = aSize * uPxScale / max(0.6, d);
+              gl_Position = projectionMatrix * mv;
+              vec3 rd = normalize((modelMatrix * vec4(position,1.0)).xyz - cameraPosition);
+              // CONTROLUCE: un granello si vede quando il sole gli sta dietro
+              float back = pow(max(0.0, dot(rd, uL)) * 0.5 + 0.5, 3.0);
+              // e sparisce nel lontano, come tutto il resto
+              vA = exp(-max(0.0, d - 2.0) * 0.07) * back
+                 * (1.0 - smoothstep(1.2, 3.2, position.y));
+            }`,
+          fragmentShader: /* glsl */ `
+            uniform vec3 uCol;
+            uniform float uI;
+            varying float vA;
+            void main(){
+              vec2 c = gl_PointCoord - 0.5;
+              float r2 = dot(c, c);
+              if (r2 > 0.25) discard;
+              // un granello non ha bordo: e' un punto che sfuma
+              float a = smoothstep(0.25, 0.0, r2);
+              gl_FragColor = vec4(uCol * (a * a * vA * uI), 1.0);
+            }`,
+        });
+        const p = new THREE.Points(g, m);
+        p.frustumCulled = false;
+        scene.add(p);
+        return {
+          mat: m,
+          geo: g,
+          step(dt, sun) {
+            const a = g.attributes.position.array;
+            for (let i = 0; i < N; i++) {
+              const k = i * 3;
+              a[k] += vel[k] * dt;
+              a[k + 1] += vel[k + 1] * dt;
+              a[k + 2] += vel[k + 2] * dt;
+              // rientra dal lato opposto: la scatola e' infinita
+              if (a[k] > BX) a[k] -= BX * 2;
+              else if (a[k] < -BX) a[k] += BX * 2;
+              if (a[k + 1] > BY) a[k + 1] = 0.02;
+              else if (a[k + 1] < 0) a[k + 1] = BY;
+              if (a[k + 2] > 4) a[k + 2] -= BZ;
+              else if (a[k + 2] < 4 - BZ) a[k + 2] += BZ;
+            }
+            g.attributes.position.needsUpdate = true;
+            m.uniforms.uL.value.copy(sun);
+          },
+        };
+      })();
+
       // ---- la banda d'orizzonte di A|V (index.html:3929) -------------------
       // un triangolo a schermo intero dietro a tutto: il clear #020306 (mai
       // nero puro) con sopra hz = exp(-pow((rd.y+.02)*14,2))*.06
@@ -412,8 +519,10 @@ export default function ReleaseTerrain({ releases, visible = true, exiting = fal
           uTint: { value: new THREE.Vector3(...AV.TINT) },
           uClear: { value: new THREE.Vector3(clearLin.r, clearLin.g, clearLin.b) },
           // 0.12 era tarato con la tinta quasi bianca di Ember; ora la
-          // pietra e' antracite (.4) e il livello va rifatto: 0.12*.95/.4
-          uA: { value: 0.285 },
+          // pietra e' antracite (.4) e il livello va rifatto: 0.12*.95/.4.
+          // 27.11: ancora troppo cupo di suo — il quadro e' quasi tutto
+          // terreno e a 0.285 restava una lastra scura. 0.42.
+          uA: { value: 0.42 },
           uInvProj: { value: new THREE.Matrix4() },
           uInvView: { value: new THREE.Matrix4() },
         },
@@ -980,6 +1089,9 @@ export default function ReleaseTerrain({ releases, visible = true, exiting = fal
         // sfocato il terreno di 2,6 volte piu' del dovuto.
         landUni.uPx.value =
           (2 * Math.tan((camera.fov * Math.PI) / 360)) / Math.max(1, hh * dpr);
+        // la taglia di un granello in pixel: deve seguire la risoluzione del
+        // buffer, o su un retina la polvere e' meta'
+        dust.mat.uniforms.uPxScale.value = hh * dpr * 0.012;
       };
       const ro = new ResizeObserver(resize);
       ro.observe(host);
@@ -1053,14 +1165,15 @@ export default function ReleaseTerrain({ releases, visible = true, exiting = fal
             landUni.uAb.value = g.B.aTex;
             landUni.uBl.value = g.e;
             landUni.uDk.value = g.dk;
-            landUni.uA.value = 0.285 * g.exp;
+            landUni.uA.value = 0.42 * g.exp;
           }
           // 0.0016 era un centimetro al secondo: non si vedeva. Qui la
           // terra scorre di ~0.2 unita' di scena al secondo — un passo
           // d'uomo. La mensola sotto i dischi resta piana (la maschera non
           // scorre), quindi i pezzi non ballano: scorre il paesaggio.
-          pan.x += dt * 0.026;
-          pan.y -= dt * 0.012;
+          dust.step(dt, landUni.uL.value);
+          pan.x += dt * 0.034;
+          pan.y -= dt * 0.016;
           landUni.uPan.value.set(pan.x, pan.y);
         }
         // il sole respira fra 10 e 26 gradi (index.html:4096)

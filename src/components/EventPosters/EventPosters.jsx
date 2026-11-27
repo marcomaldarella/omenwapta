@@ -66,6 +66,12 @@ function hasWebGL() {
   }
 }
 
+// SAME-ORIGIN, sempre. Il CDN Sanity risponde 403 a qualunque richiesta con
+// header Origin (hotlink protection), e curtains carica la texture in
+// CORS-mode: le locandine non arrivavano piu' al WebGL e restavano le <img>
+// di riserva. Passano dal nostro proxy, come le cover della vista lista.
+const viaProxy = (u) => `/api/cover?v=2&u=${encodeURIComponent(u)}`;
+
 // la texture e' tagliata sulla misura a cui il piano viene disegnato davvero
 function textureUrl(poster, cssWidth, pixelRatio) {
   const want = cssWidth * pixelRatio * TEXTURE_OVERSAMPLE;
@@ -73,13 +79,13 @@ function textureUrl(poster, cssWidth, pixelRatio) {
   // se la misura che serve e' vicina a quella della <img>, chiediamo la stessa
   // identica URL: il browser ce l'ha gia' in cache e la texture e' gratis
   if (w >= IMG_WIDTH * 0.8) return imageUrl(poster);
-  return `${poster}?w=${w}&auto=format&q=90`;
+  return viaProxy(`${poster}?w=${w}&auto=format&q=90`);
 }
 
 // la URL della <img> del markup: una sola definizione, perche' textureUrl ci
 // si deve poter agganciare esattamente
 function imageUrl(poster) {
-  return `${poster}?w=${IMG_WIDTH}&auto=format`;
+  return viaProxy(`${poster}?w=${IMG_WIDTH}&auto=format`);
 }
 
 export default function EventPosters({ posters = [], slots = 0 }) {
