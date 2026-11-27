@@ -1,0 +1,102 @@
+{
+  "source": "AV Installer/build/materials/g0..g4.js (grData)",
+  "layout": "PNG RGBA8: R=h16>>8, G=h16&255, B=tone, A=255 ; h = (R*256+G)/65535",
+  "note": "A|V legge l'altezza in R16F 1024^2 e costruisce 11 mip con box filter 2x2 (index.html:4044)",
+  "grounds": [
+    {
+      "i": 0,
+      "name": "Ridges",
+      "file": "g0.png",
+      "small": "g0-512.png",
+      "size": 1024,
+      "dk": 1,
+      "h16": {
+        "min": 0,
+        "max": 65535,
+        "mean": 19309
+      },
+      "sum": [
+        78568882,
+        133485096,
+        109232001
+      ],
+      "bytes": 2481198
+    },
+    {
+      "i": 1,
+      "name": "Outwash",
+      "file": "g1.png",
+      "small": "g1-512.png",
+      "size": 1024,
+      "dk": 0.8,
+      "h16": {
+        "min": 0,
+        "max": 65535,
+        "mean": 29702
+      },
+      "sum": [
+        121138017,
+        133752390,
+        119164134
+      ],
+      "bytes": 2423175
+    },
+    {
+      "i": 2,
+      "name": "Lava",
+      "file": "g2.png",
+      "small": "g2-512.png",
+      "size": 1024,
+      "dk": 1.15,
+      "h16": {
+        "min": 0,
+        "max": 65535,
+        "mean": 33492
+      },
+      "sum": [
+        136660202,
+        133751689,
+        55620520
+      ],
+      "bytes": 2883599
+    },
+    {
+      "i": 3,
+      "name": "Hummocks",
+      "file": "g3.png",
+      "small": "g3-512.png",
+      "size": 1024,
+      "dk": 0.75,
+      "h16": {
+        "min": 0,
+        "max": 65535,
+        "mean": 25894
+      },
+      "sum": [
+        105540903,
+        133569829,
+        84525869
+      ],
+      "bytes": 2576978
+    },
+    {
+      "i": 4,
+      "name": "Dunes",
+      "file": "g4.png",
+      "small": "g4-512.png",
+      "size": 1024,
+      "dk": 0.4,
+      "h16": {
+        "min": 0,
+        "max": 65535,
+        "mean": 29465
+      },
+      "sum": [
+        120166609,
+        133654276,
+        127529442
+      ],
+      "bytes": 2418520
+    }
+  ]
+}

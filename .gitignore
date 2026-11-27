@@ -40,3 +40,6 @@ yarn-error.log*
 *.tsbuildinfo
 next-env.d.ts
 .sanity-seed-token
+
+# le anteprime illuminate delle heightmap: servono solo a guardarle a occhio
+scripts/terrain-preview/
