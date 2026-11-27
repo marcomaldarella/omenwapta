@@ -122,7 +122,10 @@ main::after {
      coi link a 11px la riga risultava sfalsata di qualche pixel */
   align-items: center;
   gap: 18px;
-  padding: 18px 20px 30px;
+  /* 30 -> 42 in fondo: cosi' il centro ottico della riga (padding + meta'
+     dei suoi 11px) cade a 47.5 e coincide col centro del pill, che sta a
+     28 + 20. Prima ballavano di tredici pixel. */
+  padding: 18px 20px 42px;
   mix-blend-mode: difference;
   /* la barra è full-width sopra il pill: i click passano, i link restano attivi */
   pointer-events: none;

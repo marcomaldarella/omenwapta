@@ -31,8 +31,14 @@ function intera(buf, tipo) {
   return true;
 }
 
-async function prendi(u, cache) {
-  const upstream = await fetch(u, { cache });
+async function prendi(u, cache, accept) {
+  // L'ACCEPT DEL BROWSER VA INOLTRATO. 'auto=format' su Sanity decide il
+  // formato dall'header Accept: dal server il nostro fetch non lo manda e
+  // il CDN ci restituiva il PNG ORIGINALE — tre megabyte per una locandina
+  // che in webp ne pesa duecento. Il poster arrivava cosi' tardi che il
+  // piano WebGL veniva misurato su una <img> ancora alta zero e usciva una
+  // sbavatura al posto della bandiera.
+  const upstream = await fetch(u, { cache, headers: accept ? { accept } : {} });
   if (!upstream.ok) return { stato: upstream.status };
   const tipo = upstream.headers.get("content-type") || "image/jpeg";
   const dichiarata = Number(upstream.headers.get("content-length") || 0);
@@ -55,10 +61,13 @@ export async function GET(request) {
   // VERIFICA che il file sia finito e, se non lo e', si rifa' la richiesta
   // scavalcando la cache — quella cattiva viene scartata invece di essere
   // servita a vita.
-  let r = await prendi(u, "force-cache");
+  const accept =
+    request.headers.get("accept") ||
+    "image/avif,image/webp,image/apng,image/*,*/*;q=0.8";
+  let r = await prendi(u, "force-cache", accept);
   if (r.stato) return new Response("upstream " + r.stato, { status: 502 });
   if (!r.ok) {
-    const fresca = await prendi(u, "no-store");
+    const fresca = await prendi(u, "no-store", accept);
     if (!fresca.stato && fresca.ok) r = fresca;
     else if (!fresca.stato) r = fresca; // meglio l'ultima che la vecchia rotta
   }
@@ -73,6 +82,8 @@ export async function GET(request) {
       "Cache-Control": r.ok
         ? "public, max-age=31536000, immutable"
         : "no-store",
+      // la risposta dipende da cosa il browser sa leggere
+      Vary: "Accept",
     },
   });
 }

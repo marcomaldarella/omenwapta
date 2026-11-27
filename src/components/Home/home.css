@@ -191,6 +191,11 @@
 .view-switch {
   position: absolute;
   left: 50%;
+  /* ALLINEATO ALLA RIGA IN FONDO. Il pill e' alto 40 (4+32+4), quindi il
+     suo centro sta a bottom+20; la riga dell'header ha il testo a 11px con
+     padding-bottom, e il suo centro sta a padding+5.5. Con 28 e 30 i due
+     centri cadevano a 48 e 35.5: tredici pixel di sfalsamento, che su una
+     riga sola si vedono. Qui il pill resta dov'e' e la riga sale a 42. */
   bottom: 28px;
   transform: translateX(-50%);
   display: flex;
@@ -200,7 +205,18 @@
      e' un grigio caldo: e' un nero che vira appena al verde-ardesia, e la
      gamma vive tutta in basso — fra #07 e #16. Quello che si vede non e' il
      colore, e' la DIFFERENZA fra due neri. */
-  background: linear-gradient(180deg, #070806 0%, #0e100e 55%, #151815 100%);
+  /* IL GRADIENTE SEGUE LA MANO (27.11). Non era abbastanza mettere un
+     riflesso sopra: a muoversi deve essere la LUMINOSITA' DI BASE del
+     pezzo, perche' e' lei che dice da che parte sta la luce. Il fuoco del
+     radiale e' il puntatore (--mx/--my), quindi il buio si sposta sul lato
+     opposto e il pill sembra girato verso di te. */
+  background: radial-gradient(
+    135% 230% at calc(var(--mx) * 100%) calc(var(--my) * 100%),
+    #1b1e1b 0%,
+    #121512 30%,
+    #0b0d0b 62%,
+    #060706 100%
+  );
   box-shadow:
     /* parete interna: buio in alto, niente in basso */
     inset 0 2px 4px rgba(5, 2, 3, 0.9),
@@ -418,15 +434,23 @@
      metallo lucidato la luce non si raccoglie in un punto, si stende in una
      fascia nel senso della spazzolatura. E' quella fascia a dirti che e'
      metallo, e non e' un riflesso tondo. */
+  /* anche il tasto: la fascia chiara della spazzolatura resta (e' la
+     firma del metallo lucidato) ma il suo LIVELLO segue la mano, in
+     coordinate del pezzo — vedi --lx */
   background:
     linear-gradient(
       180deg,
-      #272b28 0%,
-      #22251f 30%,
-      #2b2f2a 44%,
-      #212420 58%,
-      #1a1d1a 82%,
-      #1f221e 100%
+      rgba(255, 255, 255, 0.045) 0%,
+      rgba(255, 255, 255, 0) 46%,
+      rgba(0, 0, 0, 0.14) 58%,
+      rgba(0, 0, 0, 0.22) 100%
+    ),
+    radial-gradient(
+      130% 300% at calc(var(--lx) * 100%) calc(var(--my) * 100%),
+      #343832 0%,
+      #2a2e28 28%,
+      #22251f 58%,
+      #1a1d19 100%
     );
   box-shadow:
     /* fillet alto: filo netto + penombra che scende */
@@ -527,7 +551,7 @@
   position: absolute;
   left: auto;
   right: 20px;
-  bottom: 30px;
+  bottom: 42px;
   /* 26.11: il nastro e' mascherato a META' della larghezza di prima —
      la frase entra ed esce dal buio in uno spazio piu' stretto */
   width: 17%;
@@ -562,12 +586,20 @@
   width: max-content;
   /* il nastro è doppio: a metà corsa è tornato identico a se stesso */
   animation: tagline-scroll 34s linear infinite;
+  /* EXTENDED: lo stiramento sta nella proprieta' 'scale', non in
+     'transform' — li' ci vive gia' l'animazione del nastro e si
+     sovrascriverebbero. Le due meta' si stirano uguali, quindi la giuntura
+     resta invisibile. */
+  scale: 1.22 1;
+  transform-origin: 0 50%;
 }
 
 .hero-tagline-track span {
   padding-right: 3.5em;
   /* stessa misura e stesso tono dei link della nav accanto */
   font-size: 11px;
+  /* LIGHT: il nastro e' una didascalia che corre, non una voce di menu */
+  font-weight: 300;
   letter-spacing: -0.02em;
   color: var(--ink-dim);
   white-space: nowrap;

@@ -311,7 +311,7 @@ export default function ReleaseTerrain({ releases, visible = true, exiting = fal
           // pietra e' antracite (.4) e il livello va rifatto: 0.12*.95/.4.
           // 27.11: ancora troppo cupo di suo — il quadro e' quasi tutto
           // terreno e a 0.285 restava una lastra scura. 0.42.
-          uA: { value: 0.42 },
+          uA: { value: 0.36 },
           uWd: { value: new THREE.Vector2(0, 0) },
         },
       ]);
@@ -522,7 +522,7 @@ export default function ReleaseTerrain({ releases, visible = true, exiting = fal
           // pietra e' antracite (.4) e il livello va rifatto: 0.12*.95/.4.
           // 27.11: ancora troppo cupo di suo — il quadro e' quasi tutto
           // terreno e a 0.285 restava una lastra scura. 0.42.
-          uA: { value: 0.42 },
+          uA: { value: 0.36 },
           uInvProj: { value: new THREE.Matrix4() },
           uInvView: { value: new THREE.Matrix4() },
         },
@@ -679,8 +679,8 @@ export default function ReleaseTerrain({ releases, visible = true, exiting = fal
               // 0.62 di base: l'artwork non scende MAI sotto quella quota,
               // qualunque cosa faccia la luce. Il sole radente prendeva le
               // facce di taglio e le cover diventavano pannelli neri.
-              "  float owK = min(owLin / owAlb, 4.0);",
-              "  outgoingLight = owArt * (0.62 + 0.52 * owK); }",
+              "  float owK = min(owLin / owAlb, 2.2);",
+              "  outgoingLight = owArt * (0.58 + 0.42 * owK); }",
               "#include <opaque_fragment>",
             ].join("\n"),
           );
@@ -695,6 +695,30 @@ export default function ReleaseTerrain({ releases, visible = true, exiting = fal
       // filo di luce invece che come il bordo di un cartone.
       const paperSide = new THREE.MeshStandardMaterial({ color: 0x241f1b, roughness: 0.95 });
       const paperDark = new THREE.MeshStandardMaterial({ color: 0x22201e, roughness: 0.96 });
+
+      // IL RETRO E' STAMPATO ANCHE LUI. Le coreografie girano i pezzi di tre
+      // quarti: se dietro c'e' cartone scuro, il giro mostra il niente.
+      // Dodici dischi hanno il retro vero su Sanity, i digitali ne hanno uno
+      // tipografico generato — qui si usa quello che c'e'.
+      // La faccia -Z di un box ha le uv SPECCHIATE: senza ribaltare la
+      // texture la stampa uscirebbe allo specchio (e si legge subito, perche'
+      // i retro hanno scritte).
+      const backCache = new Map();
+      const backMaterial = (r) => {
+        if (!r.back) return paperDark;
+        if (backCache.has(r.slug)) return backCache.get(r.slug);
+        const t = texLoader.load(
+          `/api/cover?v=2&u=${encodeURIComponent(`${r.back}?w=1200&h=1200&fit=crop&auto=format`)}`,
+        );
+        t.colorSpace = THREE.SRGBColorSpace;
+        t.anisotropy = 4;
+        t.wrapS = THREE.RepeatWrapping;
+        t.repeat.x = -1;
+        t.offset.x = 1;
+        const m = artworkSafe(new THREE.MeshStandardMaterial({ map: t, roughness: 0.93 }));
+        backCache.set(r.slug, m);
+        return m;
+      };
       const blackVinyl = new THREE.MeshStandardMaterial({
         color: 0x08070a, // NERO vero: il vinile si legge per sagoma e bordo
         roughness: 0.7,
@@ -724,7 +748,7 @@ export default function ReleaseTerrain({ releases, visible = true, exiting = fal
           const sleeve = new THREE.Mesh(new THREE.BoxGeometry(S, S, 0.016), [
             paperSide, paperSide, paperSide, paperSide,
             coverMat,
-            paperDark,
+            backMaterial(r),
           ]);
           sleeve.position.y = S / 2 + 0.008;
           sleeve.castShadow = sleeve.receiveShadow = !coarse;
@@ -762,21 +786,7 @@ export default function ReleaseTerrain({ releases, visible = true, exiting = fal
           const P = 1.0;
           const Y = P / 2 + 0.012;
           // inlay posteriore: fuori il retro stampato, dentro carta scura
-          const backMat = r.backSmall
-            ? artworkSafe(new THREE.MeshStandardMaterial({
-                map: (() => {
-                  // v=2: le risposte TRONCATE di prima restano in cache del browser con
-        // Cache-Control immutable; cambiare la URL e' l'unico modo di
-        // scavalcarle senza chiedere a mano uno svuotamento cache
-        const t = texLoader.load(
-                    `/api/cover?v=2&u=${encodeURIComponent(`${r.back}?w=1200&h=1200&fit=crop&auto=format`)}`,
-                  );
-                  t.colorSpace = THREE.SRGBColorSpace;
-                  return t;
-                })(),
-                roughness: 0.92,
-              }))
-            : paperDark;
+          const backMat = backMaterial(r);
           const inlay = new THREE.Mesh(new THREE.BoxGeometry(P * 0.97, P * 0.97, 0.008), [
             paperDark, paperDark, paperDark, paperDark,
             paperDark,
@@ -839,7 +849,7 @@ export default function ReleaseTerrain({ releases, visible = true, exiting = fal
           const card = new THREE.Mesh(new THREE.BoxGeometry(S, S, 0.008), [
             paperSide, paperSide, paperSide, paperSide,
             coverMat,
-            paperDark,
+            backMaterial(r),
           ]);
           card.position.y = S / 2 + 0.006;
           card.castShadow = card.receiveShadow = !coarse;
@@ -1045,7 +1055,14 @@ export default function ReleaseTerrain({ releases, visible = true, exiting = fal
       // index.html:1613-1640. Saturazione tenuta a 1: A|V la abbassa, ma
       // abbassarla qui tingerebbe le cover, e il cliente le vuole fedeli.
       const gradePass = new ShaderPass({
-        uniforms: avGradeUniforms(THREE),
+        uniforms: avGradeUniforms(THREE, {
+          // SPALLA PIU' LUNGA (27.11). Con uHl .5 la compressione comincia a
+          // 0.8 e tutto cio' che sta sopra arriva comunque a 1: le creste al
+          // sole e i bianchi delle cover uscivano tagliati, piatti. A .82 il
+          // ginocchio scende a 0.67 e la luce ci mette il doppio ad arrivare
+          // al bianco — i mezzi toni restano dove sono, si piega solo la cima.
+          uHl: { value: 0.82 },
+        }),
         vertexShader: /* glsl */ `
           varying vec2 vUv;
           void main(){ vUv = uv; gl_Position = projectionMatrix * modelViewMatrix * vec4(position,1.0); }`,
@@ -1165,7 +1182,7 @@ export default function ReleaseTerrain({ releases, visible = true, exiting = fal
             landUni.uAb.value = g.B.aTex;
             landUni.uBl.value = g.e;
             landUni.uDk.value = g.dk;
-            landUni.uA.value = 0.42 * g.exp;
+            landUni.uA.value = 0.36 * g.exp;
           }
           // 0.0016 era un centimetro al secondo: non si vedeva. Qui la
           // terra scorre di ~0.2 unita' di scena al secondo — un passo
