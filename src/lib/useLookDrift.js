@@ -78,6 +78,27 @@ export const LOOKS = [
     paint: { on: 1, amount: 0.6, current: 0.3, bleed: 0.72, memory: 0.32, glow: 0.09, accent: 0.45, rate: 0.8 },
     mark: { color: [0.86, 0.855, 0.845], roughness: 1, normalScale: 0.6, env: 0.16, displace: 0.2, fat: 0.054, round: 0.016,
       keyColor: [1, 0.975, 0.935], keyIntensity: 1.65, rimIntensity: 0.85 } },
+  // SANGUIS, LA VIA DI MEZZO (01.12). Nella deriva non passava mai il
+  // cremisi: le fermate di CONFIG.pigment (quelle vere dello strumento)
+  // venivano sostituite dai cinque terrosi al primo fotogramma, e il look da
+  // cui viene tutto il lavoro non si vedeva piu'. Qui torna, ma SMORZATO al
+  // 45% della saturazione originale: i mezzi restano terra bruciata invece di
+  // sangue acceso, e il fondo non diventa un altro sito. Nella rotazione e'
+  // uno su sei, quindi passa e se ne va — il cremisi si vede arrivare, non
+  // si installa. (Regola di sempre: G e B restano vicini nei mezzi, mai
+  // arancio; il colore entra dal VALORE, mai canale per canale.)
+  { id: "sanguis",
+    stops: [
+      [0.062, 0.044, 0.045],
+      [0.255, 0.125, 0.122],
+      [0.55, 0.275, 0.258],
+      [0.84, 0.6, 0.55],
+    ],
+    exposure: 1.18,
+    pigment: { amount: 0.9, colour: 1, impasto: 0.58, exposure: 1.3 },
+    paint: { on: 1, amount: 0.84, current: 0.42, bleed: 0.64, memory: 0.46, glow: 0.1, accent: 0.7, rate: 1.05 },
+    mark: { color: [0.84, 0.832, 0.822], roughness: 1, normalScale: 1.2, env: 0.13, displace: 0.5, fat: 0.061, round: 0.04,
+      keyColor: [1, 0.94, 0.9], keyIntensity: 1.42, rimIntensity: 0.9 } },
   // polvere: la pittura va OFF sfumando ai valori di spegnimento dentro il
   // morph (l'OFFV di A|V), mai di scatto
   { id: "polvere",
@@ -93,6 +114,26 @@ export const LOOKS = [
     mark: { color: [0.835, 0.828, 0.818], roughness: 1, normalScale: 1.0, env: 0.14, displace: 0.6, fat: 0.057, round: 0.035,
       keyColor: [0.97, 0.95, 0.92], keyIntensity: 1.4, rimIntensity: 0.75 } },
 ];
+
+// ---- IL VELO RESPIRA ------------------------------------------------------
+// Il nero dietro al marchio era una costante, e una costante davanti a una
+// simulazione viva e' una tenda: Sanguis lavorava e non arrivava a schermo.
+// Qui il velo diventa parte della REGIA, con lo stesso orologio di tutto il
+// resto invece di un'animazione per conto suo:
+//   - RESPIRO: un seno lento di 21s, l'orologio della dream mode. In sosta il
+//     buio non sta mai fermo, va e torna di poco.
+//   - IL MORPH APRE: quando la materia cambia archetipo il velo si RITIRA
+//     (campana sul tween, massimo a meta' passaggio) e poi si richiude. Il
+//     momento in cui c'e' piu' da vedere e' quello in cui si vede di piu'.
+//   - IL GESTO: l'intensita' sopra il riposo apre ancora un po', come gia'
+//     accorcia morph e soste.
+// Le leve sono scelte per costare NIENTE: transform e opacity stanno sul
+// compositor. Il blur no — un backdrop-filter si ricalcola a ogni valore
+// nuovo — quindi viaggia QUANTIZZATO a mezzo pixel e sta fermo su coarse.
+const VEIL_BREATH = 21000;
+const VEIL_BLUR_MAX = 7; // il fuoco chiuso: lo stesso di prima
+const VEIL_BLUR_MIN = 3.2; // aperto: il fondo torna a fuoco mentre si scopre
+const smooth = (x) => x * x * (3 - 2 * x);
 
 const PAINT_KEYS = ["amount", "current", "bleed", "memory", "glow", "accent", "rate"];
 const PIG_KEYS = ["amount", "colour", "impasto", "exposure"];
@@ -159,6 +200,15 @@ export function useLookDrift({ cfg, engineRef, markApiRef, enabledRef, bgElRef, 
 
     let raf = 0;
     let last = performance.now();
+    // a mano ferma il velo non respira: resta a meta' corsa, cosi' il
+    // fermo-immagine non e' ne' la tenda di prima ne' il quadro spalancato
+    const still = matchMedia("(prefers-reduced-motion: reduce)").matches;
+    const coarse = matchMedia("(pointer: coarse)").matches;
+    let veilBlur = -1;
+    // l'accento del look corrente, tenuto PULITO: il gesto lo moltiplica a
+    // ogni fotogramma e senza una copia il guadagno si accumulerebbe
+    let cleanAcc = LOOKS[0].paint.accent;
+    if (still) markElRef?.current?.style.setProperty("--veil-k", "0.3");
     const loop = (now) => {
       raf = requestAnimationFrame(loop);
       const dt = Math.min(0.05, Math.max(0.004, (now - last) / 1000));
@@ -170,17 +220,34 @@ export function useLookDrift({ cfg, engineRef, markApiRef, enabledRef, bgElRef, 
       nn.v += (nn.t - nn.v) * Math.min(dt / 0.6, 1);
       nn.stir *= Math.exp(-dt / 1.2);
       const eff = Math.max(0, Math.min(1, nn.v + nn.stir));
+      // quanto la mano sta sopra il riposo: 0 ferma, 1 gesto pieno
+      const stirred = Math.max(0, eff - IDLE) / (1 - IDLE);
 
       if (on && !tw.current && now >= nextAt.current) {
+        // SANGUIS PESCA DOPPIO. Fra sei archetipi, cinque dei quali
+        // cementizi, il cremisi sarebbe passato una volta ogni sei: si vede
+        // una volta ogni paio di minuti, cioe' quasi mai. Col peso doppio
+        // torna circa ogni tre passaggi — abbastanza da essere il carattere
+        // del fondo, non abbastanza da diventarne il colore.
         let n = curRef.current;
-        while (n === curRef.current) n = Math.floor(Math.random() * LOOKS.length);
-        launch(n, lerp(13000, 2200, eff));
+        const SANGUIS = LOOKS.findIndex((l) => l.id === "sanguis");
+        while (n === curRef.current) {
+          n = Math.floor(Math.random() * (LOOKS.length + 1));
+          if (n === LOOKS.length) n = SANGUIS;
+        }
+        // PIU' TEMPO IN PASSAGGIO CHE IN SOSTA (01.12). Prima il campo stava
+        // fermo 9s e morfava 13s: quasi meta' del tempo era un quadro immobile,
+        // e di una materia che si rimodella si vedeva poco. Ora il morph e' la
+        // condizione normale e la sosta e' una pausa fra due.
+        launch(n, lerp(17000, 2600, eff));
       }
 
       const t = tw.current;
+      let tweenE = -1; // dove sta il passaggio fra archetipi: lo legge il velo
       if (t) {
         const k = Math.min(1, (now - t.t0) / t.d);
         const e = k * k * k * (k * (6 * k - 15) + 10); // smootherstep, come A|V
+        tweenE = e;
         for (let i = 0; i < 4; i++)
           for (let j = 0; j < 3; j++)
             cfg.pigment.stops[i][j] =
@@ -190,6 +257,7 @@ export function useLookDrift({ cfg, engineRef, markApiRef, enabledRef, bgElRef, 
         cfg.exposure = t.from.exposure + (t.to.exposure - t.from.exposure) * e;
         for (const kk of PAINT_KEYS)
           cfg.paint[kk] = t.from.paint[kk] + (t.to.paint[kk] - t.from.paint[kk]) * e;
+        cleanAcc = cfg.paint.accent; // il valore del look, prima del gesto
         engineRef.current?.refreshLook?.();
         const m = markCur.current;
         for (const kk of MARK_NUM)
@@ -202,9 +270,17 @@ export function useLookDrift({ cfg, engineRef, markApiRef, enabledRef, bgElRef, 
         markApiRef?.current?.setMark?.(m);
         if (k >= 1) {
           tw.current = null;
-          nextAt.current = now + lerp(9000, 900, eff);
+          nextAt.current = now + lerp(4000, 600, eff);
         }
       }
+
+      // LA MANO TIRA FUORI IL CREMISI. `accent` e' la probabilita' che una
+      // pennellata esca con la fermata SATURA della rampa invece che con una
+      // delle tre spente, e paint.js la rilegge a ogni tratto che nasce: col
+      // gesto sale, quindi dove passa la mano la pittura si accende e poi,
+      // quando la mano si ferma, torna da sola al valore del look. Non e' un
+      // colore in piu' — e' lo stesso pigmento, chiamato piu' spesso.
+      cfg.paint.accent = Math.min(1, cleanAcc * (1 + 0.8 * stirred));
 
       const c = cam.current;
       const g = 1 - Math.exp(-dt / 0.22);
@@ -258,6 +334,28 @@ export function useLookDrift({ cfg, engineRef, markApiRef, enabledRef, bgElRef, 
         mk.style.transform =
           `translate(-50%, -50%) translate3d(${mx}px, ${my}px, 0) scale(${markZoom.toFixed(4)})`;
         mk.style.opacity = markFade === null ? "" : String(Math.max(0, markFade).toFixed(3));
+      }
+
+      // ---- il velo: respiro + campana del morph + gesto -------------------
+      if (!still) {
+        const breath = 0.5 - 0.5 * Math.cos((now / VEIL_BREATH) * Math.PI * 2);
+        // campana: zero agli estremi del passaggio, piena a meta'
+        const bell = tweenE < 0 ? 0 : smooth(4 * tweenE * (1 - tweenE));
+        const k = Math.max(0, Math.min(1,
+          0.10 + 0.28 * breath + 0.55 * bell + 0.30 * stirred));
+        if (mk) mk.style.setProperty("--veil-k", k.toFixed(3));
+        // il fuoco si apre col buio, ma a scatti di mezzo pixel: ogni valore
+        // nuovo e' un backdrop-filter ricalcolato su tutto lo schermo
+        if (el && !coarse) {
+          const b = VEIL_BLUR_MAX - (VEIL_BLUR_MAX - VEIL_BLUR_MIN) * k;
+          // un quarto di pixel: su 7 e' il 3% per scatto, sotto la soglia a
+          // cui l'occhio legge un gradino invece di una messa a fuoco
+          const q = Math.round(b * 4) / 4;
+          if (q !== veilBlur) {
+            veilBlur = q;
+            el.style.setProperty("--veil-blur", `${q}px`);
+          }
+        }
       }
     };
     raf = requestAnimationFrame(loop);

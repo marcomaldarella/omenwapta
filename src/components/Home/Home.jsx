@@ -175,15 +175,20 @@ export default function Home({ releases, extraMedia = [] }) {
         data-transit={transit || undefined}
         ref={bgElRef}
       >
-        {/* IL LIQUIDO RESTA ACCESO ANCHE IN APERTURA (26.11).
-            Prima si spegneva, perche' il fluido passava dietro al monolite con
-            lo STESSO valore della pietra e il marchio ci si perdeva dentro. Ora
-            quel lavoro lo fa il velo nero di MarkSolid, che e' un'ellisse
-            centrata sul soggetto: attorno al marchio il nero e' pieno, verso i
-            bordi la scena torna a respirare. Spegnendo anche il liquido il
-            quadro restava una stanza nera e basta — misurato: angoli a 0.6 su
-            255, cioe' non c'era niente da intravedere. */}
-        <Background logo={false} liquid engineRef={bgEngineRef} />
+        {/* IL MARCHIO LIQUIDO STA SOLO IN ORBIT (01.12).
+            Era stato riacceso in apertura il 26.11 perche' il velo nero di
+            MarkSolid lo copriva comunque e il quadro, senza, restava una
+            stanza vuota. Ora che il velo si e' riaperto per far vedere
+            Sanguis, quella sagoma e' tornata a galla: dietro alla pietra
+            c'era UN SECONDO marchio, grande e sfocato — due volte la stessa
+            forma nella stessa inquadratura. Il motivo per cui si poteva
+            tenere e' sparito insieme al velo che lo nascondeva, e il vuoto
+            che doveva riempire adesso lo riempie la pittura. */}
+        <Background
+          logo={false}
+          liquid={scene === "orbit"}
+          engineRef={bgEngineRef}
+        />
       </div>
       <main className={`home-main ${leaving ? "is-leaving" : ""}`}>
         {/* Da TELEFONO il lettering non e' un link alla home (ci sei gia'):

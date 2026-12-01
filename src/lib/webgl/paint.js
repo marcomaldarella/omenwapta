@@ -112,7 +112,10 @@ void main() {
     float L2 = dot(ab, ab);
     float h = L2 > 0.0 ? clamp(dot((uv - a) * asp, ab) / L2, 0.0, 1.0) : 0.0;
     vec2 q = (uv - a) * asp - ab * h;
-    v += (b - a) * exp(-dot(q, q) / 0.003) * uMsAmp;
+    // il raggio del tratto era 0.003: un filo, piu' una puntura che un
+    // pennello. 0.0055 e' largo quanto una pennellata della simulazione,
+    // cosi' la mano muove la corrente invece di pungerla
+    v += (b - a) * exp(-dot(q, q) / 0.0055) * uMsAmp;
   }
 
   // --- avvezione + bleed + decadimento -----------------------------------

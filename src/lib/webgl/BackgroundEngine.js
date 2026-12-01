@@ -1764,18 +1764,38 @@ function mount(canvas, config) {
   }
 
   // il tratto del mouse per la pittura, in uv del buffer (y in su)
-  const paintMouse = { x: 0.5, y: 0.5, px: 0.5, py: 0.5, amp: 0 };
+  const paintMouse = { x: 0.5, y: 0.5, px: 0.5, py: 0.5, amp: 0, lx: 0, ly: 0 };
   function drawPaint(t, dt) {
     if (!paintEngine) return;
     const ratio = canvas.height / Math.max(cssHeight, 1);
     const ux = (dotMouse.x * ratio) / Math.max(canvas.width, 1);
     const uy = 1 - (dotMouse.y * ratio) / Math.max(canvas.height, 1);
-    paintMouse.px = paintMouse.x;
-    paintMouse.py = paintMouse.y;
+    // Il tratto spinge con (b - a), cioe' con lo SPOSTAMENTO del fotogramma:
+    // a mano ferma quel vettore e' nullo e la scia qui sotto non avrebbe
+    // niente da spingere. Quindi l'ultimo spostamento vero si conserva, e
+    // mentre l'ampiezza decade la corrente continua a correre in quella
+    // direzione — e' il colore che finisce di scorrere dopo il gesto.
+    const dx = ux - paintMouse.x;
+    const dy = uy - paintMouse.y;
+    if (Math.hypot(dx, dy) > 1e-4) {
+      paintMouse.lx = dx;
+      paintMouse.ly = dy;
+    }
     paintMouse.x = ux;
     paintMouse.y = uy;
-    const active = pointer.seen && performance.now() - pointer.lastMove < 120;
-    paintMouse.amp = active ? (config.paint.mouseBrush ?? 0.5) : 0;
+    paintMouse.px = ux - paintMouse.lx;
+    paintMouse.py = uy - paintMouse.ly;
+    // IL GESTO LASCIA UNA SCIA (01.12). L'ampiezza era binaria: piena mentre
+    // la mano si muoveva, zero 120 ms dopo che si fermava. Una pennellata
+    // vera non si interrompe con la mano — il colore continua a correre
+    // ancora un attimo e poi si posa. Qui l'ampiezza sale subito e decade con
+    // una costante di ~0.45 s, quindi il tratto finisce invece di sparire.
+    const target =
+      pointer.seen && performance.now() - pointer.lastMove < 120
+        ? (config.paint.mouseBrush ?? 0.5)
+        : 0;
+    const kBrush = target > paintMouse.amp ? 1 : 1 - Math.exp(-dt / 0.45);
+    paintMouse.amp += (target - paintMouse.amp) * kBrush;
     paintEngine.draw(dt, t, paintMouse);
   }
 

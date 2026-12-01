@@ -51,18 +51,40 @@
      Quindi: raggio in unita' VERE (120vh, poco piu' della semidiagonale dello
      schermo) e centro riportato sul marchio — il box occupa dal 37.5% al 62.5%
      dell'elemento, e il soggetto sta al 41% del box, da cui 47.75%.
-     Attorno al soggetto il nero resta pieno (li' il contrasto non si negozia),
-     agli angoli passa circa il 60% del fondo. */
+
+     LA RAMPA E' STATA RIAPERTA (01.12): il velo spegneva Sanguis.
+     Misurato come TRASMISSIONE (quanto fondo arriva a schermo in % di quello
+     che ci sarebbe senza velo, confrontando scatti a un secondo di distanza
+     perche' il campo e' vivo e la deriva da sola falsa i valori assoluti):
+     passava il 28% nell'anello e il 21% agli angoli — di una simulazione che
+     gira a ogni fotogramma si vedeva un quinto. Ora 55% e 61%.
+     Quello che NON si tocca e' il nucleo: nero pieno fino al 12% e ancora
+     all'80% al 26%, cioe' l'aureola spenta attorno alla pietra. E' quella a
+     fare il soggetto, e regge anche quando la deriva porta un archetipo
+     chiaro; il resto del quadro puo' tornare a essere materia.
+     (Il blur di .bg-drift::after e' stato misurato nella stessa prova e non
+     c'entra: spegnendolo la luminanza non cambia di un punto.) */
   background: radial-gradient(
     120vh 120vh at 50% 47.75%,
     #000 0%,
-    #000 28%,
-    rgba(0, 0, 0, 0.94) 42%,
-    rgba(0, 0, 0, 0.8) 56%,
-    rgba(0, 0, 0, 0.6) 72%,
-    rgba(0, 0, 0, 0.38) 100%
+    #000 12%,
+    rgba(0, 0, 0, 0.8) 26%,
+    rgba(0, 0, 0, 0.52) 42%,
+    rgba(0, 0, 0, 0.24) 64%,
+    rgba(0, 0, 0, 0.06) 100%
   );
   pointer-events: none;
+  /* IL VELO NON E' UNA COSTANTE: --veil-k (0..1) arriva dalla deriva, che lo
+     fa respirare sui 21s, lo RITIRA a meta' di ogni passaggio fra archetipi
+     e lo apre col gesto. Qui il movimento passa per transform e opacity —
+     le due sole cose che il compositor fa senza ridisegnare il gradiente a
+     tutto schermo. L'origine e' il centro del gradiente, NON quello del box:
+     su un elemento alto 387vh quel 2.25% di differenza spostava l'aureola
+     di quasi nove vh a ogni respiro. */
+  transform: scale(calc(1.06 - 0.3 * var(--veil-k, 0.3)));
+  transform-origin: 50% 47.75%;
+  opacity: calc(1 - 0.12 * var(--veil-k, 0.3));
+  will-change: transform, opacity;
 }
 
 @media (prefers-reduced-motion: reduce) {

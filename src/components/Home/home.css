@@ -39,8 +39,13 @@
   position: absolute;
   inset: 0;
   pointer-events: none;
-  backdrop-filter: blur(7px);
-  -webkit-backdrop-filter: blur(7px);
+  /* il raggio lo scrive la deriva insieme al velo (--veil-blur, a scatti di
+     mezzo pixel): quando il buio si ritira il fondo torna anche a FUOCO, che
+     e' il modo in cui una lente si apre davvero. Il fallback e' il valore
+     fisso di prima — su coarse resta quello, un backdrop-filter che cambia
+     e' l'ultima cosa da animare su un telefono */
+  backdrop-filter: blur(var(--veil-blur, 7px));
+  -webkit-backdrop-filter: blur(var(--veil-blur, 7px));
   mask-image: radial-gradient(
     ellipse 62% 58% at 50% 48%,
     transparent 0%,
@@ -87,9 +92,17 @@
    marchio ne occupa poco piu' di meta'). Qui il riquadro esce dai bordi —
    tanto fuori dal solido l'alpha e' zero e non si taglia niente. */
 @media (pointer: coarse) {
+  /* 01.12 — ANCORA PIU' GRANDE. Dentro il riquadro il marchio ne occupa
+     poco piu' dei due terzi dell'altezza: a 132vw su un telefono da 390
+     erano ~345 px di marchio su 390 di schermo, cioe' restava un oggetto
+     IN MEZZO al nero invece di essere il soggetto. A 152vw il riquadro
+     sborda di mezzo schermo per parte e il marchio arriva a ~400 px: tocca
+     i bordi come deve. Non si taglia niente — fuori dal solido l'alpha e'
+     zero — e il limite in vh tiene il contatto col pavimento dentro il
+     quadro anche sui telefoni corti. */
   .hero-monolith {
-    width: min(132vw, 72vh);
-    height: min(132vw, 72vh);
+    width: min(152vw, 86vh);
+    height: min(152vw, 86vh);
   }
 }
 

@@ -98,7 +98,7 @@ export const CONFIG = {
     rate: 1, // portata delle pennellate
     push: 1, // spinta radiale + deriva (il "bass/mid" sintetico)
     scale: 0.55, // risoluzione del buffer, frazione del canvas
-    mouseBrush: 0.5, // la forza del pennello-mouse
+    mouseBrush: 0.9, // la forza del pennello-mouse (0.5: si sentiva appena)
   },
 
   //  Non piu' un disegno nel fragment: e' il motore vero di A|V portato qui
