@@ -324,13 +324,18 @@ main::after {
     margin-top: 14px;
   }
 
+  /* 01.12 — LE VOCI ENTRANO DA SINISTRA, COME SUL WEB. Cadevano dall'alto
+     di 6 px: una tendina qualunque. Sul desktop il menu si APRE di lato,
+     una voce alla volta, ed e' quel gesto — non il fatto che compaia — a
+     essere il menu di questo sito. Qui e' lo stesso movimento, appena piu'
+     corto perche' la riga e' piu' stretta. */
   .site-nav a {
     opacity: 0;
-    transform: translateY(-6px);
+    transform: translateX(-10px);
     pointer-events: none;
     transition:
-      opacity 0.2s ease,
-      transform 0.26s cubic-bezier(0.2, 0.7, 0.2, 1);
+      opacity 0.22s ease,
+      transform 0.3s cubic-bezier(0.2, 0.7, 0.2, 1);
   }
 
   .site-header[data-open] .site-nav a {
@@ -338,19 +343,27 @@ main::after {
     transform: none;
     pointer-events: auto;
   }
-  /* una alla volta, come sul desktop */
-  .site-header[data-open] .site-nav a:nth-child(2) { transition-delay: 0.05s; }
-  .site-header[data-open] .site-nav a:nth-child(3) { transition-delay: 0.1s; }
+  /* una alla volta, come sul desktop (li' sono 0.045 e 0.09: al tocco il
+     passo si allarga un filo, non c'e' una mano che sta gia' arrivando) */
+  .site-header[data-open] .site-nav a:nth-child(2) { transition-delay: 0.055s; }
+  .site-header[data-open] .site-nav a:nth-child(3) { transition-delay: 0.11s; }
 
-  /* il mirino attorno al menu non si anima: non c'e' nessun gesto da
-     raccontare, il menu o c'e' o non c'e' */
+  /* IL MIRINO SI CHIUDE ANCHE QUI (01.12). Era fermo — "nessun gesto da
+     raccontare" — ma il gesto c'e' eccome: il dito apre il menu. Quindi le
+     quattro tessere arrivano DOPO l'ultima voce e si stringono su di lei,
+     esattamente come sul desktop; in chiusura se ne vanno per prime e non
+     restano a inquadrare il vuoto. */
   .site-nav::before {
     opacity: 0;
-    transform: none;
-    transition: opacity 0.2s ease;
+    transform: scale(1.07);
+    transition:
+      opacity 0.18s ease,
+      transform 0.3s cubic-bezier(0.2, 0.7, 0.2, 1);
   }
   .site-header[data-open] .site-nav::before {
     opacity: 0.5;
+    transform: none;
+    transition-delay: 0.16s;
   }
 }
 
