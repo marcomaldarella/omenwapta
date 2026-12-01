@@ -108,8 +108,13 @@ float crustDisplace(vec3 p, float d){
   // consumato — nel riferimento l'interno e' levigato, non finto.
   float outer = smoothstep(0.19, 0.30, rr);
 
-  float amt = uCrust * uRelief * CRUST_SAFE * near * (0.45 + 0.55*uMorph)
-            * (0.42 + 0.58*outer);
+  // IL RILIEVO HA UNA REGIONE. uRegR porta, zona per zona, quanto si innalza
+  // la crosta e come quel valore respira nel tempo (vedi owRegion): la sella
+  // accumula, le punte restano magre perche' li' l'asta e' un filo e una
+  // crosta alta quanto il raggio se la mangia.
+  float reg = dot(gReg, uRegR);
+  float amt = uCrust * uRelief * CRUST_SAFE * near * (0.45 + 0.55*gMorph)
+            * (0.42 + 0.58*outer) * reg;
 
   // --- 1. erosione larga: il masso. 2 ottave, periodo ~0.4 unita'.
   // Deforma la silhouette e mangia i bordi. ATTENZIONE: fbm a poche ottave sta
@@ -270,6 +275,11 @@ float crustFine(vec3 p){
   float chip = smoothstep(0.46, 0.30, clumpF1(pw*36.0 + 3.7));
   float pit  = smoothstep(0.30, 0.12, clumpF1(pw*46.0 + 17.1));
   float wear = 0.45 + 0.55*uCrust;
+  // anche la PELLE segue la regione: dove la zona si innalza, la grana si
+  // alza con lei. Qui owRegion si paga una volta per campione di bump (4 per
+  // pixel), non a ogni passo di marcia
+  float reg = dot(owRegion(p), uRegR);
+  crusty *= reg;
 
   return (clump*0.42 + crest*crest*0.38 + micro*micro*0.20) * 0.0042 * crusty
        - chip * 0.0022 * wear

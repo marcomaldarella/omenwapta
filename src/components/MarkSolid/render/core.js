@@ -45,6 +45,14 @@ uniform vec3  uRimCol;     // tinta del kicker
 uniform float uRimI;       // intensita' del kicker
 uniform float uEnv;        // quanto ambiente (tetto basso: mai lucido)
 uniform float uRelief;     // scala del rilievo della crosta
+
+// IL MARCHIO NON RESPIRA TUTTO INSIEME. Quattro regioni anatomiche — sella,
+// apici, fianchi, pupille (owRegion in volume.js) — ciascuna con il SUO morph
+// e il SUO guadagno di rilievo. I valori li calcola il JS una volta per
+// fotogramma: qui dentro sarebbero quattro seni per ogni passo di marcia,
+// cioe' centinaia per pixel, per un'informazione che non dipende da p.
+uniform vec4  uRegM;       // morph locale per regione (lastra -> corpo)
+uniform vec4  uRegR;       // quanto si innalza la crosta, per regione
 uniform float uFat;        // raggio della sezione del tubo (il "cicciotto")
 uniform float uRound;      // k dello smooth-min fra corpo e pupille
 
@@ -203,15 +211,26 @@ float mapSolid(vec3 p){
     p.yz = mat2(cb, sb, -sb, cb) * p.yz;
   }
 
+  // LE REGIONI, una volta per passo: la crosta e il volume le rileggono dalle
+  // globali invece di ricalcolarle (owRegion e' economica — distanze e
+  // smoothstep, nessun noise — ma qui si paga per ogni passo di marcia).
+  gReg = owRegion(p);
+  gMorph = dot(gReg, uRegM);
   float dFlat = sdMarkFlat(p);
   float dVol  = sdMarkVolume(p);
-  float d = mix(dFlat, dVol, smoothstep(0.0, 1.0, uMorph));
+  float d = mix(dFlat, dVol, smoothstep(0.0, 1.0, gMorph));
   d = sculptField(p, d);
   d = crustDisplace(p, d);
   d -= terraceField(p);
   // gli strati aggiungono pendenza al campo: finche' ci sono, la marcia va
   // tenuta piu' corta o overshoota e stampa bande vuote sulla pietra
   float safe = 1.0 - 0.14 * clamp(uContour * 2.2, 0.0, 1.0);
+  // il morph ora varia NELLO SPAZIO, e un mix con peso variabile non e' piu'
+  // una distanza esatta: fra due regioni il campo e' ottimista della
+  // differenza fra lastra e corpo per il gradiente del peso. L'escursione fra
+  // regioni la tiene stretta il JS (+-0.085), qui si lascia comunque un 4% di
+  // margine sul passo — e' la stessa prudenza del contour, non un caso nuovo.
+  safe *= 0.96;
   return d * safe;
 }
 

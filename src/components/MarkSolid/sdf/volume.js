@@ -110,8 +110,61 @@ float owAstaR(vec2 q){
   return OW_FAT * w;
 }
 
+// ─────────────────────────────────────────────────────────────────────────────
+// LE REGIONI DEL MARCHIO.
+//
+// Il morph era UNO: tutta la forma passava da lastra a corpo insieme, con un
+// solo respiro, e un oggetto che si gonfia tutto allo stesso modo legge come
+// una cosa sola animata da fuori — un logo con sopra un'animazione, non un
+// corpo. Qui la forma e' divisa in quattro zone ANATOMICHE e ognuna ha il suo
+// tempo.
+//
+// I TEMPI NON SONO SCELTI A OCCHIO. In un solido il modo proprio di una parte
+// ha frequenza inversamente proporzionale alla sua dimensione caratteristica
+// (f ~ c/L: la corda corta suona acuta, la campana grossa suona grave), e le
+// dimensioni di questo marchio sono gia' MISURATE qui sopra — le semiaste
+// prese sulla SDF bakeata. Quindi il periodo di ogni regione si ricava da
+// quelle, invece di essere un numero inventato:
+//
+//   zona      semiasta   T ~ L     cosa si vede
+//   APICI      0.0210     4.0s     la punta e' sottile: nervosa, scatta
+//   FIANCHI    0.0497     9.5s     il ventre dell'occhiello, il riferimento
+//   SELLA      0.0692    13.2s     la massa dove i due occhielli si saldano
+//   PUPILLE    0.1025    19.5s     i corpi piu' grossi: i piu' lenti
+//
+// L'ALTEZZA segue la stessa logica, al contrario: una parte sottile e'
+// cedevole (il morph la muove di piu') ma non puo' portare crosta alta — il
+// rilievo supererebbe il raggio dell'asta e si mangerebbe la punta. La massa
+// fa l'opposto: si muove poco e accumula.
+//
+//   x  SELLA   — y ~ -0.08, dove i due occhielli si saldano: si innalza di piu'
+//   y  APICI   — |y| oltre 0.33, le punte: crosta bassa, morph ampio
+//   z  FIANCHI — il ventre degli occhielli, la superficie di riferimento
+//   w  PUPILLE — le due sfere, levigate come nel riferimento
+//
+// I pesi sono normalizzati e CONTINUI: un peso che salta sarebbe uno scalino
+// nel campo di distanza, e la marcia ci stamperebbe un gradino.
+vec4 owRegion(vec3 p){
+  float re = min(length(p.xy - OW_EYE_HI), length(p.xy - OW_EYE_LO));
+  float wEye = 1.0 - smoothstep(OW_EYE_R*0.60, OW_EYE_R*1.45, re);
+  // le altre tre zone cedono il passo alla pupilla dove c'e': la pupilla bassa
+  // scende fino a -0.485 e invaderebbe la zona degli apici
+  float rest = 1.0 - wEye;
+  float wSad = (1.0 - smoothstep(0.03, 0.19, abs(p.y + 0.08))) * rest;
+  float wTip = smoothstep(0.33, 0.47, abs(p.y)) * rest;
+  float wSide = max(0.0, rest - wSad - wTip);
+  vec4 w = vec4(wSad, wTip, wSide, wEye);
+  return w / max(w.x + w.y + w.z + w.w, 1e-4);
+}
+
+// Scritte da mapSolid prima di chiamare la crosta, cosi' il campo si calcola
+// una volta sola per passo invece di una volta per strato.
+vec4  gReg = vec4(0.0, 0.0, 1.0, 0.0);
+float gMorph = 1.0;
+
 float sdMarkVolume(vec3 p){
-  float m = clamp(uMorph, 0.0, 1.0);
+  // il morph e' LOCALE: lo mette mapSolid pesando uRegM con le regioni
+  float m = clamp(gMorph, 0.0, 1.0);
 
   // La sagoma si gonfia anche nel piano: le cuspidi si arrotondano e i fori si
   // stringono. E' questo che fa leggere il passaggio come una TRASFORMAZIONE e

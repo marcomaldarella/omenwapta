@@ -101,6 +101,15 @@ export default function MarkSolid({
         uDrag: { value: 0 },
         uCam: { value: new THREE.Vector2(0, 0.02) },
         uSkew: { value: new THREE.Vector2(0, 0) },
+        // regioni del marchio (sella, apici, fianchi, pupille): morph e
+        // rilievo zona per zona. Vedi owRegion in sdf/volume.js — i periodi
+        // escono dalle semiaste misurate, non da numeri scelti a occhio
+        uRegM: { value: new THREE.Vector4(1, 1, 1, 1) },
+        // i valori di riposo sono gia' quelli DIFFERENZIATI: che la sella
+        // porti piu' crosta delle punte non e' un'animazione, e' una
+        // proprieta' della pietra — vale anche a prefers-reduced-motion,
+        // dove il respiro non parte
+        uRegR: { value: new THREE.Vector4(1.34, 0.52, 1.0, 0.74) },
         // la lampada della scena (l'entita' di luce del fondo)
         uLampDir: { value: new THREE.Vector3(1, 0, 0.4).normalize() },
         uLampCol: { value: new THREE.Color(1, 0.86, 0.72) },
@@ -431,6 +440,11 @@ export default function MarkSolid({
       // parte arriva la lampada della scena. Si aggiorna col resize, non a
       // ogni fotogramma — un getBoundingClientRect per frame e' un reflow.
       const center = { x: 0.5, y: 0.5 };
+      // la lampada come la vede la PIETRA: inseguita, non copiata (vedi sotto)
+      const lampSm = { x: 1, y: 0, i: 0, seen: false };
+      const rawLamp =
+        typeof location !== "undefined" &&
+        new URLSearchParams(location.search).has("lampraw");
       function resize() {
         const r = host.getBoundingClientRect();
         center.x = (r.left + r.width * 0.5) / Math.max(window.innerWidth, 1);
@@ -562,16 +576,27 @@ export default function MarkSolid({
           // respira: lunghi tratti lenti, poi una raffica breve, poi calma.
           // Due periodi incommensurabili (53s e 31s) alzati a potenza alta:
           // raffiche rare e strette, nessun metronomo percepibile.
+          // 01.12 — LA RAFFICA ERA LA "CORSA RANDOM". Le potenze 8 e 10
+          // tenevano gust a zero per quasi tutto il ciclo e poi lo portavano a
+          // uno in pochi secondi: con il guadagno 3.1 la chiave passava da
+          // 0.10 a 3.2 rad/s, TRENTUNO volte piu' veloce, e a 30 fps si
+          // spostava di quasi cinque gradi per fotogramma — non e' una luce
+          // che deriva, e' una luce che scatta. (Peggio: keyMove schizzava e
+          // spegneva l'accumulo temporale, quindi insieme allo strappo la
+          // pietra si metteva a brulicare di grana.)
+          // La respirazione resta — e' il carattere della scena — ma il
+          // rapporto fra calma e raffica scende da 31x a 7x, e ci arriva
+          // gradualmente invece che di colpo.
           const gust =
-            Math.pow(0.5 + 0.5 * Math.sin((t * 2 * Math.PI) / 53.0), 8) +
-            Math.pow(0.5 + 0.5 * Math.sin((t * 2 * Math.PI) / 31.0 + 1.7), 10);
+            Math.pow(0.5 + 0.5 * Math.sin((t * 2 * Math.PI) / 53.0), 3) +
+            Math.pow(0.5 + 0.5 * Math.sin((t * 2 * Math.PI) / 31.0 + 1.7), 4);
           // La FASE corre (lenta, poi raffica, poi calma), ma l'azimut e' il
           // suo SENO: la chiave oscilla davanti al marchio invece di fare il
           // giro completo. Sul laboratorio il giro intero va bene perche' il
           // fondale e' nero e il controluce e' un bel fermo immagine; qui
           // dietro c'e' lo sfondo vivo e un marchio controluce legge come un
           // buco. Il verso resta opposto a quello del solido.
-          const keySpeed = 0.10 + 3.1 * gust;
+          const keySpeed = 0.12 + 0.42 * gust;
           keyPhase -= keySpeed * dt;
           const prevAngle = keyAngle;
           // LA CHIAVE NON PASSA MAI DI FRONTE. Era un seno puro: due volte per
@@ -735,6 +760,41 @@ export default function MarkSolid({
             0.16 * Math.pow(k, 1.35) -
             0.04 * (0.5 - 0.5 * Math.cos((t * 2 * Math.PI) / 11.3));
           uniforms.uMorph.value = Math.max(0.78, Math.min(1, m));
+
+          // ---- IL RESPIRO PER REGIONI -----------------------------------
+          // Il morph globale qui sopra resta la base; su di lui ogni zona
+          // mette il PROPRIO scarto, col proprio periodo. I periodi vengono
+          // dalle semiaste misurate sulla SDF (f ~ c/L): punte 4.0s, fianchi
+          // 9.5s, sella 13.2s, pupille 19.5s. Nessuno dei quattro e' multiplo
+          // di un altro, quindi la figura non si ripete mai uguale.
+          // L'ampiezza e' la cedevolezza: la parte sottile si muove di piu',
+          // la massa quasi niente. Sta stretta (+-0.085 fra le regioni)
+          // perche' oltre quello il campo di distanza non e' piu' abbastanza
+          // esatto e la marcia stampa gradini (vedi `safe` in mapSolid).
+          const mBase = uniforms.uMorph.value;
+          const wob = (per, ph, amp) =>
+            amp * Math.sin((t * 2 * Math.PI) / per + ph);
+          const rm = uniforms.uRegM.value;
+          rm.set(
+            Math.min(1, mBase + wob(13.2, 0.0, 0.030)),   // sella: pesante
+            Math.min(1, mBase + wob(4.0, 1.9, 0.085)),    // apici: nervosi
+            Math.min(1, mBase + wob(9.5, 3.3, 0.052)),    // fianchi
+            Math.min(1, mBase + wob(19.5, 5.1, 0.021)),   // pupille: lente
+          );
+          // Quanto si innalza la crosta, zona per zona. Il valore medio resta
+          // attorno a 1 (i fianchi sono quasi tutta l'area): si ridistribuisce
+          // il rilievo, non se ne aggiunge — altrimenti l'ampiezza complessiva
+          // sfonda il budget di marcia e tornano le lamelle.
+          // Il respiro del rilievo ha periodi SUOI, scartati da quelli del
+          // morph: se una zona si gonfiasse e si incrostasse sullo stesso
+          // tempo, le due cose leggerebbero come un'unica pulsazione.
+          const rr = uniforms.uRegR.value;
+          rr.set(
+            1.34 + wob(23.3, 0.7, 0.16),   // sella: la massa accumula
+            0.52 + wob(7.7, 2.4, 0.10),    // apici: l'asta e' un filo
+            1.0 + wob(15.1, 4.6, 0.13),    // fianchi: il riferimento
+            0.74 + wob(29.9, 1.2, 0.09),   // pupille: consumate
+          );
           // uDepth e' il mezzo-spessore della MODALITA' PIATTA, che ormai non
           // si raggiunge piu': resta agganciato al tubo cosi' che il filo di
           // mescolanza residuo non assottigli la sezione tonda appena fatta.
@@ -760,19 +820,46 @@ export default function MarkSolid({
         // lampada sta NEL campo, dietro: lavora di striscio e disegna i bordi
         // invece di schiarire le facce come farebbe un faretto frontale.
         {
+          // IL MARCHIO INSEGUE LA LAMPADA, NON LA COPIA (01.12).
+          // Nel fondo l'entita' di luce viene CALCIATA dai flash della dream
+          // mode (una molla con kick: li' lo scatto e' voluto, e' un lampo).
+          // Qui la sua posizione e la sua intensita' venivano assegnate di
+          // peso a ogni fotogramma, quindi ogni lampo diventava uno STRAPPO
+          // di luce sulla pietra — e il ramo di spegnimento portava
+          // l'intensita' a zero di colpo. Una lampada che si sposta in una
+          // stanza non teletrasporta: la pietra la segue con un ritardo suo,
+          // 0.55 s sulla direzione e 0.3 s sull'intensita'. Il fondo continua
+          // a lampeggiare, il solido ne riceve il passaggio invece dello
+          // scatto.
           const L = lampRef.current?.();
+          const aspect = window.innerWidth / Math.max(window.innerHeight, 1);
+          let tx = lampSm.x;
+          let ty = lampSm.y;
+          let ti = 0;
           if (L && L.i > 0.001) {
-            const aspect = window.innerWidth / Math.max(window.innerHeight, 1);
-            const dx = (L.x - center.x) * aspect;
-            const dy = center.y - L.y;
-            uniforms.uLampDir.value.set(dx, dy, 0.34).normalize();
-            if (L.col) uniforms.uLampCol.value.setRGB(L.col[0], L.col[1], L.col[2]);
+            tx = (L.x - center.x) * aspect;
+            ty = center.y - L.y;
             // cade con la distanza: accende quando PASSA, non in permanenza
-            const d2 = dx * dx + dy * dy;
-            uniforms.uLampI.value = L.i * Math.exp(-d2 * 1.4) * 1.6;
-          } else {
-            uniforms.uLampI.value = 0;
+            const d2 = tx * tx + ty * ty;
+            ti = L.i * Math.exp(-d2 * 1.4) * 1.6;
+            if (L.col) uniforms.uLampCol.value.setRGB(L.col[0], L.col[1], L.col[2]);
           }
+          if (rawLamp) {
+            // ?lampraw = il comportamento di prima, senza filtro: serve a
+            // misurare quanto dello sfarfallio sul solido veniva dai calci
+            // della dream mode invece che dalla forma che ruota
+            lampSm.x = tx; lampSm.y = ty; lampSm.i = ti; lampSm.seen = true;
+          } else if (!lampSm.seen) {
+            lampSm.x = tx; lampSm.y = ty; lampSm.i = ti; lampSm.seen = true;
+          } else {
+            const kd = 1 - Math.exp(-dt / 0.55);
+            const ki = 1 - Math.exp(-dt / 0.30);
+            lampSm.x += (tx - lampSm.x) * kd;
+            lampSm.y += (ty - lampSm.y) * kd;
+            lampSm.i += (ti - lampSm.i) * ki;
+          }
+          uniforms.uLampDir.value.set(lampSm.x, lampSm.y, 0.34).normalize();
+          uniforms.uLampI.value = lampSm.i;
         }
 
         {
