@@ -408,7 +408,13 @@ export default function ReleaseTerrain({ releases, visible = true, exiting = fal
                 vec3 owSC = vDirectionalShadowCoord[0].xyz / vDirectionalShadowCoord[0].w;
                 vec2 owEdge = min(owSC.xy, 1.0 - owSC.xy);
                 float owIn = smoothstep(0.0, 0.05, min(owEdge.x, owEdge.y))
-                           * step(owSC.z, 1.0);
+                           * step(owSC.z, 1.0)
+                // L'OMBRA VIVE VICINO A CHI LA FA. Col sole radente i pezzi
+                // proiettano ombre lunghissime che arrivavano fino allo
+                // sperone, e laggiu' non raccontano piu' il contatto:
+                // sono rettangoli appoggiati su una collina, e si leggono
+                // come un errore. Oltre le sei unita' si spengono.
+                           * (1.0 - smoothstep(6.0, 13.0, dist));
                 if (owIn > 0.001) {
                   DirectionalLightShadow owS = directionalLightShadows[0];
                   shDisc = mix(1.0, getShadow(directionalShadowMap[0], owS.shadowMapSize,
