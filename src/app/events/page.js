@@ -47,7 +47,11 @@ export default async function EventsPage() {
   }
 
   // le locandine arrivano da tutto il programma, non solo dall'archivio
-  const posters = [...upcoming, ...past].filter((e) => e.poster).slice(0, 6);
+  const posters = [...upcoming, ...past]
+    .filter((e) => e.poster)
+    .slice(0, 6)
+    // la didascalia vuole anche la data: titolo a sinistra, data a destra
+    .map((e) => ({ ...e, dateLabel: formatDate(e.date) }));
   const slots = Math.max(MIN_SLOTS - posters.length, 0);
 
   return (

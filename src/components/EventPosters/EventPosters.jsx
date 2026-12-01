@@ -506,7 +506,10 @@ export default function EventPosters({ posters = [], slots = 0 }) {
           <div className="ev-poster-frame" data-poster={e.poster}>
             <img src={imageUrl(e.poster)} alt="" loading="lazy" />
           </div>
-          <figcaption>{e.title}</figcaption>
+          <figcaption>
+            <span className="ev-cap-title">{e.title}</span>
+            <span className="ev-cap-date">{e.dateLabel}</span>
+          </figcaption>
         </figure>
       ))}
 

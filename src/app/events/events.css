@@ -191,6 +191,33 @@
   margin-top: 8px;
   font-size: 10px;
   color: var(--ink-dim);
+  /* titolo a sinistra, data a destra: la riga sotto la locandina e' una
+     didascalia da catalogo, non una frase */
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 12px;
+}
+
+/* il titolo e' EXTENDED e LIGHT in caps: lo stiramento sta in 'scale', che
+   non entra nel layout — per questo il flex lo tiene largo e la data resta
+   incollata al bordo destro qualunque cosa faccia il titolo */
+.ev-cap-title {
+  text-transform: uppercase;
+  font-weight: 300;
+  letter-spacing: -0.01em;
+  scale: 1.22 1;
+  transform-origin: 0 50%;
+  color: var(--ink);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+/* la data tiene il peso che aveva: e' il dato, non il nome */
+.ev-cap-date {
+  flex: none;
+  font-variant-numeric: tabular-nums;
 }
 
 /* ---------- locandine come piani WebGL (curtains.js) ---------- */
