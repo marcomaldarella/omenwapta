@@ -30,12 +30,15 @@ import { useEffect, useRef } from "react";
 // Il cremisi entra SOLO da keyColor/rim, mai dall'albedo.
 // uMorph (lastra->cuscino) NON e' nei look: respira da solo nel componente.
 export const LOOKS = [
+  // 03.12, richiesta Marco: i grigi restano grigi ma il tono scende di
+  // temperatura — un velo d'azzurro nei mezzi e nelle luci (B > G > R di
+  // poco, mai un blu dichiarato), e il caldo di terra/ossa dimezzato
   { id: "cemento",
     stops: [
-      [0.05, 0.05, 0.054],
-      [0.18, 0.18, 0.19],
-      [0.42, 0.42, 0.44],
-      [0.78, 0.78, 0.8],
+      [0.048, 0.05, 0.058],
+      [0.172, 0.181, 0.2],
+      [0.405, 0.425, 0.46],
+      [0.755, 0.78, 0.82],
     ],
     exposure: 1.2,
     pigment: { amount: 0.88, colour: 0.9, impasto: 0.5, exposure: 1.3 },
@@ -44,10 +47,10 @@ export const LOOKS = [
       keyColor: [1, 0.965, 0.91], keyIntensity: 1.5, rimIntensity: 0.8 } },
   { id: "terra",
     stops: [
-      [0.052, 0.04, 0.032],
-      [0.17, 0.13, 0.1],
-      [0.38, 0.295, 0.225],
-      [0.7, 0.6, 0.48],
+      [0.048, 0.042, 0.038],
+      [0.152, 0.138, 0.126],
+      [0.34, 0.315, 0.295],
+      [0.64, 0.615, 0.59],
     ],
     exposure: 1.15,
     pigment: { amount: 0.92, colour: 1, impasto: 0.6, exposure: 1.25 },
@@ -56,10 +59,10 @@ export const LOOKS = [
       keyColor: [1, 0.95, 0.88], keyIntensity: 1.3, rimIntensity: 0.7 } },
   { id: "ombra",
     stops: [
-      [0.03, 0.026, 0.023],
-      [0.095, 0.082, 0.072],
-      [0.21, 0.185, 0.16],
-      [0.44, 0.39, 0.34],
+      [0.027, 0.027, 0.03],
+      [0.082, 0.086, 0.094],
+      [0.185, 0.194, 0.208],
+      [0.39, 0.402, 0.425],
     ],
     exposure: 1.0,
     pigment: { amount: 0.95, colour: 1, impasto: 0.55, exposure: 1.1 },
@@ -68,10 +71,10 @@ export const LOOKS = [
       keyColor: [0.92, 0.9, 0.87], keyIntensity: 1.45, rimIntensity: 0.95 } },
   { id: "ossa",
     stops: [
-      [0.068, 0.066, 0.06],
-      [0.24, 0.233, 0.215],
-      [0.54, 0.52, 0.48],
-      [0.88, 0.855, 0.8],
+      [0.064, 0.065, 0.064],
+      [0.226, 0.231, 0.228],
+      [0.51, 0.52, 0.515],
+      [0.845, 0.855, 0.845],
     ],
     exposure: 1.3,
     pigment: { amount: 0.82, colour: 0.85, impasto: 0.4, exposure: 1.45 },
@@ -103,10 +106,10 @@ export const LOOKS = [
   // morph (l'OFFV di A|V), mai di scatto
   { id: "polvere",
     stops: [
-      [0.058, 0.054, 0.049],
-      [0.195, 0.183, 0.168],
-      [0.43, 0.405, 0.375],
-      [0.74, 0.7, 0.65],
+      [0.052, 0.054, 0.059],
+      [0.176, 0.184, 0.198],
+      [0.39, 0.408, 0.435],
+      [0.68, 0.707, 0.745],
     ],
     exposure: 1.12,
     pigment: { amount: 0.85, colour: 0.9, impasto: 0.45, exposure: 1.3 },
@@ -423,6 +426,11 @@ export function useLookDrift({ cfg, engineRef, markApiRef, enabledRef, bgElRef, 
         }
         if (flight.current && !flight.current.fired) return;
         flight.current = { t0: performance.now(), d, cb, fired: false };
+      },
+      // il ritorno in home (back): il volo va dimenticato, o la camera
+      // riparte da meta' spinta
+      reset() {
+        flight.current = null;
       },
     };
     apiRefInternal.current = api;

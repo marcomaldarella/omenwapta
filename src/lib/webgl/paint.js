@@ -285,18 +285,40 @@ export function createPaint(gl, options) {
     return [Math.min(1, s[0] * j), Math.min(1, s[1] * j), Math.min(1, s[2] * j)];
   }
 
-  function spawn(x, y, an, ty) {
+  // il pennino: l'angolo fisso della penna larga. I tratti che gli corrono
+  // paralleli escono sottili, quelli perpendicolari pieni — e' la
+  // modulazione che fa leggere un segno come SCRITTURA e non come schizzo
+  const NIB = -0.55;
+
+  function spawn(x, y, an, ty, opts = {}) {
     if (strokes.length >= MAXS) return;
     const rr = Math.random();
+    // meta' dei colpi sono TIPOGRAFICI: curvatura tenue ma con 1-2 snodi
+    // secchi lungo la corsa (le giunzioni di un glifo: un'asta che volta
+    // in una spalla), spessore calligrafico, e una grazia in chiusura
+    const typo = opts.typo ?? Math.random() < 0.5;
+    const turns = [];
+    if (typo) {
+      const n = Math.random() < 0.35 ? 2 : 1;
+      for (let k = 0; k < n; k++)
+        turns.push({
+          p: 0.28 + Math.random() * 0.44,
+          a: (Math.random() < 0.5 ? -1 : 1) * (1.05 + Math.random() * 0.9),
+        });
+      turns.sort((q, z) => q.p - z.p);
+    }
     strokes.push({
       x, y, an,
       ty,
-      cv: (Math.random() < 0.5 ? -1 : 1) * (0.8 + Math.random() * 1.2),
-      L: 0.08 + 0.3 * rr * rr,
-      w: 0.012 + 0.04 * Math.random() * Math.random(),
-      life: (10 + Math.random() * 16) / 60,
+      typo,
+      turns,
+      serif: opts.serif ?? false,
+      cv: (Math.random() < 0.5 ? -1 : 1) * (typo ? 0.15 + Math.random() * 0.5 : 0.8 + Math.random() * 1.2),
+      L: opts.L ?? (typo ? 0.12 + 0.33 * rr * rr : 0.08 + 0.3 * rr * rr),
+      w: opts.w ?? 0.012 + 0.04 * Math.random() * Math.random(),
+      life: opts.life ?? (10 + Math.random() * 16) / 60,
       age: 0,
-      col: pickColor(),
+      col: opts.col ?? pickColor(),
       hx: x, hy: y, // il capo al frame precedente
     });
   }
@@ -321,7 +343,22 @@ export function createPaint(gl, options) {
     for (let i = strokes.length - 1; i >= 0; i--) {
       const s = strokes[i];
       s.age += dt;
-      if (s.age >= s.life) strokes.splice(i, 1);
+      if (s.age >= s.life) {
+        strokes.splice(i, 1);
+        // la GRAZIA: al termine di un colpo tipografico, un tratto corto
+        // perpendicolare al capo — il piede di un'asta. Mai ricorsiva.
+        if (s.typo && !s.serif && Math.random() < 0.55) {
+          const a = s.an + s.cv * 0.5 + s.turns.reduce((q, z) => q + z.a, 0);
+          spawn(s.hx, s.hy, a + (Math.random() < 0.5 ? 1 : -1) * Math.PI * 0.5, 0, {
+            typo: false,
+            serif: true,
+            L: 0.015 + Math.random() * 0.02,
+            w: s.w * 0.75,
+            life: (6 + Math.random() * 5) / 60,
+            col: s.col,
+          });
+        }
+      }
     }
   }
 
@@ -334,11 +371,17 @@ export function createPaint(gl, options) {
       }
       const p = Math.min(1, s.age / s.life);
       const ea = 1 - Math.pow(1 - p, 1.6);
-      const a = s.an + s.cv * ea * 0.5;
-      const hx = s.x + Math.cos(a) * s.L * ea;
-      const hy = s.y + Math.sin(a) * s.L * ea;
+      // la direzione: curvatura continua + gli SNODI superati finora — il
+      // capo non torna indietro, volta di scatto come la spalla di un glifo
+      let a = s.an + s.cv * ea * 0.5;
+      for (const q of s.turns) if (p > q.p) a += q.a;
+      const hx = s.hx + Math.cos(a) * s.L * Math.max(ea - s.pea || 0, 0);
+      const hy = s.hy + Math.sin(a) * s.L * Math.max(ea - s.pea || 0, 0);
+      s.pea = ea;
       const load = Math.pow(1 - p, 0.8) * Math.pow(Math.sin(Math.PI * Math.min(1, p * 1.15)), 0.35);
-      const w = s.w * (1 + 0.4 * load);
+      let w = s.w * (1 + 0.4 * load);
+      // pennino: lo spessore segue l'angolo del tratto rispetto alla penna
+      if (s.typo) w *= 0.38 + 0.62 * Math.abs(Math.sin(a - NIB));
       // la capsula: dal capo del frame scorso a quello nuovo, allungata
       // indietro di w/2 perche' i frame si saldino senza perline
       let dx = hx - s.hx, dy = hy - s.hy;
