@@ -492,7 +492,65 @@ export default function MarkSolid({
       const mouse = { x: 0, y: 0, last: 0 };
       // energia del GESTO: cresce con la corsa del puntatore, decade da
       // sola — e' lei a sollevare la crosta (vedi il blocco uRegR)
-      const gest = { v: 0, px: 0, py: 0, nx: 0, ny: 0 };
+      const gest = { v: 0, px: 0, py: 0, nx: 0, ny: 0, trail: 0 };
+
+      // LE IMPRONTE (03.12): il sistema uSculpt del raymarcher (blob che si
+      // FONDONO alla massa, smin con bordo frastagliato) esisteva ma nessuno
+      // lo alimentava — "il mouse non interagisce". Qui il gesto depone
+      // materia lungo la sua corsa: il raggio del mouse viene ricostruito
+      // con la STESSA camera dello shader (camEye + base ww/uu/vv) e
+      // intersecato col piano del marchio (z=0: l'estrusione e' simmetrica).
+      // Ogni impronta vive ~3s con l'inviluppo sin(eta*PI) che la SDF si
+      // aspetta: monta, cola e si riassorbe.
+      const sculpt = [];
+      const CAM_DIST = 3.05; // il #define dello shader: se cambia la', cambia qui
+      const sv = {
+        ro: new THREE.Vector3(),
+        ww: new THREE.Vector3(),
+        uu: new THREE.Vector3(),
+        vv: new THREE.Vector3(),
+        rd: new THREE.Vector3(),
+        up: new THREE.Vector3(0, 1, 0),
+        tgt: new THREE.Vector3(0, -0.02, 0),
+      };
+      const dropImprint = () => {
+        const yaw = uniforms.uCam.value.x;
+        const pitch = uniforms.uCam.value.y;
+        sv.ro
+          .set(
+            Math.sin(yaw) * Math.cos(pitch),
+            Math.sin(pitch),
+            Math.cos(yaw) * Math.cos(pitch),
+          )
+          .multiplyScalar(CAM_DIST);
+        sv.ro.y += 0.02;
+        sv.ww.copy(sv.tgt).sub(sv.ro).normalize();
+        sv.uu.crossVectors(sv.ww, sv.up).normalize();
+        sv.vv.crossVectors(sv.uu, sv.ww);
+        const aspect = window.innerWidth / Math.max(window.innerHeight, 1);
+        const mx = uniforms.uMouse.value.x * 0.5 * aspect;
+        const my = uniforms.uMouse.value.y * 0.5;
+        sv.rd
+          .copy(sv.uu)
+          .multiplyScalar(mx)
+          .addScaledVector(sv.vv, my)
+          .addScaledVector(sv.ww, 1.9)
+          .normalize();
+        if (Math.abs(sv.rd.z) < 1e-4) return;
+        const t = -sv.ro.z / sv.rd.z;
+        if (t <= 0) return;
+        const px = sv.ro.x + sv.rd.x * t;
+        const py = sv.ro.y + sv.rd.y * t;
+        // solo sul corpo del marchio: fuori il blob fluttuerebbe nel vuoto
+        if (Math.hypot(px, py * 0.72) > 0.78) return;
+        sculpt.push({
+          p: new THREE.Vector3(px, py, 0),
+          r: 0.045 + Math.random() * 0.04,
+          born: performance.now(),
+          life: 2400 + Math.random() * 1400,
+        });
+        if (sculpt.length > MAX_SCULPT) sculpt.shift();
+      };
       const onMove = (e) => {
         // durante un drag la camera e' della home (useLookDrift): se anche il
         // marchio inseguisse il puntatore si muoverebbero due cose insieme, ed
@@ -505,11 +563,19 @@ export default function MarkSolid({
         mouse.y = Math.max(-0.42, Math.min(0.42, shape(ny) * 0.5));
         mouse.last = performance.now();
         uniforms.uMouse.value.set(nx, ny);
-        gest.v = Math.min(2.2, gest.v + (Math.abs(mouse.x - gest.px) + Math.abs(mouse.y - gest.py)) * 6);
+        const step = Math.abs(mouse.x - gest.px) + Math.abs(mouse.y - gest.py);
+        gest.v = Math.min(2.2, gest.v + step * 6);
         gest.px = mouse.x;
         gest.py = mouse.y;
         gest.nx = nx;
         gest.ny = ny;
+        // ogni ~0.07 di corsa il gesto depone un'impronta: una pennellata
+        // di materia che segue la mano, non un singolo timbro
+        gest.trail += step;
+        if (gest.trail > 0.09) {
+          gest.trail = 0;
+          dropImprint();
+        }
       };
       if (!coarse) window.addEventListener("pointermove", onMove, { passive: true });
 
@@ -854,6 +920,25 @@ export default function MarkSolid({
           // un secondo scarso. Tetto 0.38 per non sfondare il budget di
           // marcia (oltre tornano le lamelle).
           gest.v *= Math.exp(-dt / 0.9);
+          // il gesto accende l'eccitazione del raymarcher (uDrag) e fa
+          // vivere le impronte: inviluppo sin(eta*PI) — montano, colano
+          // (la "colata" sta nella SDF), si riassorbono
+          uniforms.uDrag.value = Math.min(1, gest.v * 0.8);
+          {
+            const nowMs = performance.now();
+            let n = 0;
+            for (let i = sculpt.length - 1; i >= 0; i--) {
+              if ((nowMs - sculpt[i].born) / sculpt[i].life >= 1) sculpt.splice(i, 1);
+            }
+            for (let i = 0; i < sculpt.length && n < MAX_SCULPT; i++, n++) {
+              const sc = sculpt[i];
+              const eta = (nowMs - sc.born) / sc.life;
+              uniforms.uSculptP.value[n].copy(sc.p);
+              uniforms.uSculptR.value[n] = sc.r;
+              uniforms.uSculptA.value[n] = Math.sin(eta * Math.PI) * 0.72;
+            }
+            uniforms.uSculptN.value = n;
+          }
           if (gest.v > 0.01) {
             const ax = Math.abs(gest.nx);
             const ay = Math.abs(gest.ny);

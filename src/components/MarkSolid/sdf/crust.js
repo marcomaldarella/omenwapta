@@ -228,8 +228,11 @@ float crustDisplace(vec3 p, float d){
   // silhouette, fa vibrare la crosta.
   if (gExcite > 0.001){
     float trem = vnoise(pw*31.0 + vec3(0.0, uTime*1.6, 0.0)) - 0.5;
-    h += (ridge - 0.45) * 0.009 * gExcite;
-    h += trem * 0.006 * gExcite;
+    // 0.009/0.006 -> 0.02/0.013 (03.12): a quelle ampiezze l'eccitazione
+    // non si VEDEVA — "il mouse non interagisce". Ora la crosta si solleva
+    // davvero sotto il raggio, e il grosso del segno lo fanno le impronte.
+    h += (ridge - 0.45) * 0.02 * gExcite;
+    h += trem * 0.013 * gExcite;
   }
 
   return d - h*amt;
@@ -338,7 +341,9 @@ float sculptField(vec3 p, float d){
     vec3 rel = p - ro;
     float t = max(dot(rel, rd), 0.0);
     float off = length(rel - rd*t);              // distanza di p dalla retta del mouse
-    float halo = 1.0 - smoothstep(0.03, 0.26, off);
+    // col GESTO l'alone si allarga: la mano che corre lavora una zona,
+    // la mano ferma un punto
+    float halo = 1.0 - smoothstep(0.03, 0.26 + 0.24*uDrag, off);
     gExcite = halo * (0.22 + 0.78*uDrag);
   }
 

@@ -1235,7 +1235,9 @@ export default function ReleaseTerrain({ releases, visible = true, exiting = fal
           flight = Math.max(0, flightAtExit * (1 - (now - exitT0) / 560));
         } else {
           exitT0 = 0;
-          if (flight < 1 && !reduced) flight = Math.min(1, (now - flightT0) / 1800);
+          // 1800 -> 3400 (03.12, Marco): l'ingresso e' una ripresa, non un
+          // arrivo — la planata indugia e si posa piano
+          if (flight < 1 && !reduced) flight = Math.min(1, (now - flightT0) / 3400);
         }
 
         // inerzia + snap quando la corsa muore
