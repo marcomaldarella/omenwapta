@@ -703,9 +703,13 @@ export function avGrounds({ hold = 30, cross = 8 } = {}) {
         e,
         dk: A.dk * (1 - e) + B.dk * e,
         // quanto correggere l'esposizione perche' tutti i suoli stiano allo
-        // stesso livello. Tenuta entro mezzo diaframma scarso per parte: il
-        // carattere di un suolo piu' scuro deve restare, non va spianato.
-        exp: Math.max(0.72, Math.min(1.5, 0.4 / Math.max(0.05, tone))),
+        // stesso livello. 03.12: MISURATO che col clamp largo [0.72, 1.5]
+        // la luminanza media saliva del 22% al passaggio sul suolo chiaro
+        // (YAVG 33 -> 40.7 al picco, "le luci bruciano tutto" di Marco) —
+        // la correzione resta dentro un quarto di diaframma per parte e il
+        // riferimento scende di mezzo punto: il passaggio si sente come
+        // MATERIA che cambia, non come un diaframma che apre.
+        exp: Math.max(0.84, Math.min(1.22, 0.36 / Math.max(0.05, tone))),
       };
     },
   };

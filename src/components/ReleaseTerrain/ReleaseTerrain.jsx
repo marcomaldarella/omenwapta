@@ -305,7 +305,10 @@ export default function ReleaseTerrain({ releases, visible = true, exiting = fal
 
       // 120x90 con passo fitto (0.21 unita'): a 190x120/320 il passo era
       // 0.59 e lo strato FINE non ci stava dentro — il suolo leggeva liscio
-      const SEG = coarse ? 200 : 420;
+      // 420 -> 600: il promontorio vicino alla camera usciva A FACCE — la
+      // silhouette contro il cielo nero e' pura geometria di vertici, il
+      // dettaglio del frammento non puo' salvarla
+      const SEG = coarse ? 240 : 600;
       const landGeo = new THREE.PlaneGeometry(120, 90, SEG, SEG);
       landGeo.rotateX(-Math.PI / 2);
       landGeo.translate(0, 0, -30); // il grosso del suolo sta davanti alla camera
@@ -489,7 +492,9 @@ export default function ReleaseTerrain({ releases, visible = true, exiting = fal
           // esponente 2.4: la polvere sta in basso, non sospesa a mezz'aria
           pos[i * 3 + 1] = Math.pow(rnd(), 2.4) * BY;
           pos[i * 3 + 2] = -BZ * rnd() + 4;
-          siz[i] = 0.5 + Math.pow(rnd(), 3) * 2.6;
+          // 03.12, Marco: "sembrano palle che volano" — granelli, non sfere:
+          // taglia dimezzata e il clamp in pixel sta nel vertex shader
+          siz[i] = 0.28 + Math.pow(rnd(), 3) * 1.1;
           vel[i * 3] = 0.05 + rnd() * 0.09;
           vel[i * 3 + 1] = (rnd() - 0.42) * 0.016;
           vel[i * 3 + 2] = (rnd() - 0.5) * 0.03;
@@ -515,7 +520,8 @@ export default function ReleaseTerrain({ releases, visible = true, exiting = fal
             void main(){
               vec4 mv = modelViewMatrix * vec4(position, 1.0);
               float d = -mv.z;
-              gl_PointSize = aSize * uPxScale / max(0.6, d);
+              // il granello vicino NON diventa una palla: tetto in pixel
+              gl_PointSize = min(aSize * uPxScale / max(0.6, d), uPxScale * 0.16);
               gl_Position = projectionMatrix * mv;
               vec3 rd = normalize((modelMatrix * vec4(position,1.0)).xyz - cameraPosition);
               // CONTROLUCE: un granello si vede quando il sole gli sta dietro
@@ -1411,12 +1417,12 @@ export default function ReleaseTerrain({ releases, visible = true, exiting = fal
       <div className="rt-stage" ref={hostRef} />
       {focused && (
         <div className="rt-info" aria-live="polite">
-          <span className="rt-cat">
+          {/* la pillola: lo stesso segno del menu — dice "selezionata" */}
+          <span className="rt-chip">
             {focused.catalog} — {fmtOf(focused) || "digital"}
           </span>
-          <span className="rt-title">
-            {focused.artist} — {focused.title}
-          </span>
+          <span className="rt-artist">{focused.artist}</span>
+          <span className="rt-title">{focused.title}</span>
         </div>
       )}
     </div>

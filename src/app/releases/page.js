@@ -60,7 +60,7 @@ export default async function ReleasesPage() {
                   subordinato, è un dato tecnico), nome a destra */}
               <span className="catalogue-caption">
                 <span className="cc-id">
-                  <span>{r.catalog}</span>
+                  <span className="cc-cat">{r.catalog}</span>
                   {r.format && <span className="cc-format">{r.format}</span>}
                 </span>
                 <span className="cc-name">
