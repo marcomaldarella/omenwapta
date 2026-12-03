@@ -60,8 +60,12 @@ export default async function ReleasesPage() {
                   subordinato, è un dato tecnico), nome a destra */}
               <span className="catalogue-caption">
                 <span className="cc-id">
-                  <span className="cc-cat">{r.catalog}</span>
-                  {r.format && <span className="cc-format">{r.format}</span>}
+                  {/* la stessa pillola della vista cards: catalogo e
+                      formato INSIEME, dentro un contenitore solo */}
+                  <span className="cc-cat">
+                    {r.catalog}
+                    {r.format ? ` — ${r.format}` : ""}
+                  </span>
                 </span>
                 <span className="cc-name">
                   {r.artist} — {r.title}

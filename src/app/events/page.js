@@ -80,6 +80,11 @@ export default async function EventsPage() {
         <p className="ev-sub">Nights, shows and label events</p>
       </header>
 
+      {/* 03.12, Marco: prima le LOCANDINE, la lista sta sotto le immagini.
+          Restano <img> native nel markup: il client component ci costruisce
+          sopra i piani curtains.js, e se non ci riesce resta la griglia */}
+      <EventPosters posters={posters} slots={slots} />
+
       {upcoming.length > 0 && (
         <section className="ev-group">
           <h2 className="ev-rubric">Next</h2>
@@ -117,10 +122,6 @@ export default async function EventsPage() {
         </section>
       )}
 
-      {/* le locandine restano <img> native nel markup: il client component
-          ci costruisce sopra i piani curtains.js, e se non ci riesce resta
-          la griglia di prima */}
-      <EventPosters posters={posters} slots={slots} />
     </main>
   );
 }
