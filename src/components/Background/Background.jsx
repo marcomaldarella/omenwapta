@@ -198,11 +198,13 @@ export const CONFIG = {
   // dream mode: 4 shade neutre in crossfade — cambiano di temperatura, non di
   // colore. Mai 8 cifre qui: un #rrggbbaa sfasa i canali e tira fuori una
   // tinta satura dal nulla (era il caso del secondo keyLight).
+  // 03.12, Marco: tono piu' freddo — le quattro shade scendono tutte di
+  // temperatura (prima due erano calde e tenevano il velo sul seppia)
   palettes: [
-    { ambient: "#0e0d0b", keyLight: "#3b372f", rim: "#5c574e" },
-    { ambient: "#101010", keyLight: "#464541", rim: "#6e6c66" },
-    { ambient: "#0e0f10", keyLight: "#414548", rim: "#6d7175" },
-    { ambient: "#0c0b09", keyLight: "#3a352d", rim: "#66604f" },
+    { ambient: "#0d0d0e", keyLight: "#35373b", rim: "#54575d" },
+    { ambient: "#0f1011", keyLight: "#424549", rim: "#686c72" },
+    { ambient: "#0e0f11", keyLight: "#3f454b", rim: "#6a7179" },
+    { ambient: "#0b0c0d", keyLight: "#33363b", rim: "#5c6168" },
   ],
   flashEvery: [6000, 14000], // ms min/max tra i flash
   flashStrength: 1,

@@ -293,34 +293,58 @@ export function createPaint(gl, options) {
   function spawn(x, y, an, ty, opts = {}) {
     if (strokes.length >= MAXS) return;
     const rr = Math.random();
-    // meta' dei colpi sono TIPOGRAFICI: curvatura tenue ma con 1-2 snodi
-    // secchi lungo la corsa (le giunzioni di un glifo: un'asta che volta
-    // in una spalla), spessore calligrafico, e una grazia in chiusura
-    const typo = opts.typo ?? Math.random() < 0.5;
-    const turns = [];
-    if (typo) {
-      const n = Math.random() < 0.35 ? 2 : 1;
-      for (let k = 0; k < n; k++)
-        turns.push({
-          p: 0.28 + Math.random() * 0.44,
-          a: (Math.random() < 0.5 ? -1 : 1) * (1.05 + Math.random() * 0.9),
-        });
-      turns.sort((q, z) => q.p - z.p);
-    }
+    const typo = opts.typo ?? false;
     strokes.push({
       x, y, an,
       ty,
       typo,
-      turns,
+      turns: opts.turns ?? [],
       serif: opts.serif ?? false,
-      cv: (Math.random() < 0.5 ? -1 : 1) * (typo ? 0.15 + Math.random() * 0.5 : 0.8 + Math.random() * 1.2),
-      L: opts.L ?? (typo ? 0.12 + 0.33 * rr * rr : 0.08 + 0.3 * rr * rr),
+      cv: opts.cv ?? (Math.random() < 0.5 ? -1 : 1) * (0.8 + Math.random() * 1.2),
+      L: opts.L ?? 0.08 + 0.3 * rr * rr,
       w: opts.w ?? 0.012 + 0.04 * Math.random() * Math.random(),
       life: opts.life ?? (10 + Math.random() * 16) / 60,
       age: 0,
       col: opts.col ?? pickColor(),
       hx: x, hy: y, // il capo al frame precedente
     });
+  }
+
+  // LE LAMELLE (03.12, secondo giro — il primo faceva BANDIERE): non un
+  // colpo largo con gli snodi, ma un PETTINE di 2-4 lame SOTTILI e lunghe,
+  // parallele, che condividono curvatura e snodi — e' il pettine intero a
+  // voltare, come le aste di un glifo. Lo spessore e' un quarto di prima
+  // (3.5-9 millesimi): la complessita' viene dal numero e dalla corsa,
+  // mai dalla larghezza.
+  function spawnLamelle(x, y) {
+    const an = Math.random() * 6.2832;
+    const turns = [];
+    const nT = Math.random() < 0.55 ? 1 : Math.random() < 0.5 ? 2 : 0;
+    for (let k = 0; k < nT; k++)
+      turns.push({
+        p: 0.3 + Math.random() * 0.42,
+        a: (Math.random() < 0.5 ? -1 : 1) * (0.6 + Math.random() * 0.7),
+      });
+    turns.sort((q, z) => q.p - z.p);
+    const cv = (Math.random() < 0.5 ? -1 : 1) * (0.1 + Math.random() * 0.35);
+    const n = 2 + Math.floor(Math.random() * 3);
+    const gap = 0.006 + Math.random() * 0.012;
+    const px = Math.cos(an + Math.PI / 2);
+    const py = Math.sin(an + Math.PI / 2);
+    const L = 0.22 + 0.33 * Math.random();
+    const w = 0.0035 + 0.0055 * Math.random();
+    const life = (20 + Math.random() * 20) / 60;
+    const col = pickColor(); // una tinta sola: il pettine e' UN segno
+    for (let k = 0; k < n; k++)
+      spawn(x + px * gap * k, y + py * gap * k, an, 0, {
+        typo: true,
+        turns,
+        cv,
+        L: L * (0.82 + Math.random() * 0.3),
+        w: w * (0.8 + Math.random() * 0.45),
+        life,
+        col,
+      });
   }
 
   function tick(dt, t) {
@@ -337,23 +361,28 @@ export function createPaint(gl, options) {
       const ex = 0.5, ey = 0.5;
       const x = nearE ? ex + (Math.random() - 0.5) * 0.5 : Math.random();
       const y = nearE ? ey + (Math.random() - 0.5) * 0.5 : Math.random();
-      const r = Math.random();
-      spawn(x, y, Math.random() * 6.2832, r < 0.7 ? 0 : r < 0.9 ? 1 : 2);
+      if (Math.random() < 0.5) {
+        spawnLamelle(x, y);
+      } else {
+        const r = Math.random();
+        spawn(x, y, Math.random() * 6.2832, r < 0.7 ? 0 : r < 0.9 ? 1 : 2);
+      }
     }
     for (let i = strokes.length - 1; i >= 0; i--) {
       const s = strokes[i];
       s.age += dt;
       if (s.age >= s.life) {
         strokes.splice(i, 1);
-        // la GRAZIA: al termine di un colpo tipografico, un tratto corto
-        // perpendicolare al capo — il piede di un'asta. Mai ricorsiva.
-        if (s.typo && !s.serif && Math.random() < 0.55) {
+        // la GRAZIA: al termine di una lamella, un trattino sottile
+        // perpendicolare al capo — il piede di un'asta. Mai ricorsiva,
+        // e PICCOLA: la prima versione faceva paletti.
+        if (s.typo && !s.serif && Math.random() < 0.35) {
           const a = s.an + s.cv * 0.5 + s.turns.reduce((q, z) => q + z.a, 0);
           spawn(s.hx, s.hy, a + (Math.random() < 0.5 ? 1 : -1) * Math.PI * 0.5, 0, {
             typo: false,
             serif: true,
-            L: 0.015 + Math.random() * 0.02,
-            w: s.w * 0.75,
+            L: 0.008 + Math.random() * 0.01,
+            w: s.w * 0.6,
             life: (6 + Math.random() * 5) / 60,
             col: s.col,
           });
@@ -378,6 +407,17 @@ export function createPaint(gl, options) {
       const hx = s.hx + Math.cos(a) * s.L * Math.max(ea - s.pea || 0, 0);
       const hy = s.hy + Math.sin(a) * s.L * Math.max(ea - s.pea || 0, 0);
       s.pea = ea;
+      // CAPO FERMO = NIENTE DEPOSITO (03.12, il bug delle "bandiere"):
+      // a passo zero la capsula degenera — direzione nulla, proiezioni
+      // nulle, il test copre TUTTO il bounding box e il colpo stampava il
+      // suo rettangolo di AABB come una bandiera. Succede al primo frame
+      // e in coda di corsa, quando l'easing satura.
+      if (Math.hypot(hx - s.hx, hy - s.hy) < 1e-5) {
+        // anche il box a zero: la sbavatura (ty 1) non passa dall'alpha
+        gl.uniform4f(uSC[i], 0, 0, 0, 0);
+        gl.uniform4f(uSB[i], 0, 0, 0, 0);
+        continue;
+      }
       const load = Math.pow(1 - p, 0.8) * Math.pow(Math.sin(Math.PI * Math.min(1, p * 1.15)), 0.35);
       let w = s.w * (1 + 0.4 * load);
       // pennino: lo spessore segue l'angolo del tratto rispetto alla penna
