@@ -15,6 +15,9 @@ void main() {
 const heightFunction = `
 uniform sampler2D uLogo;
 uniform float uLogoAmount;
+// promontorio occasionale: centro (xy, nelle unita' del campo), ampiezza,
+// raggio — la regia JS lo fa montare e calare ogni tanto
+uniform vec4 uProm;
 
 mat2 rotate(float a) {
   return mat2(cos(a), sin(a), -sin(a), cos(a));
@@ -32,8 +35,15 @@ float logoRelief(vec2 pixel) {
   if (luv.x < 0.0 || luv.x > 1.0 || luv.y < 0.0 || luv.y > 1.0) return 0.0;
   float m = texture(uLogo, luv).r;
   m = m * m * (3.0 - 2.0 * m); // smoothstep sul fianco dell'estrusione
-  // solo un respiro lieve dello spessore, niente deformazione
-  return m * (0.95 + 0.05 * sin(uTime * 0.8));
+  // il respiro dello spessore NON e' piu' uniforme (03.12): fase e
+  // ampiezza variano lungo la sagoma su tre onde incommensurabili, cosi'
+  // il campo si adatta al solido con irregolarita' — da un lato preme,
+  // dall'altro molla, mai tutto insieme
+  float wob = 0.93
+    + 0.10 * sin(uTime * 0.8 + luv.y * 3.0)
+    + 0.14 * sin(luv.x * 9.3 + uTime * 0.21) * sin(luv.y * 7.1 - uTime * 0.17)
+    + 0.09 * sin(luv.x * 13.7 - luv.y * 11.3 + uTime * 0.13);
+  return m * clamp(wob, 0.55, 1.3);
 }
 
 #ifdef LIQUID
@@ -75,6 +85,15 @@ float height(vec2 pixel) {
 
   float m = logoRelief(pixel) * uLogoAmount;
   float field = h * (1.0 - 0.65 * m) + 1.5 * m;
+
+  // il promontorio: una gobba larga che monta dal campo e si riassorbe.
+  // Non e' simmetrica (l'onda interna la storce) e sta SOTTO il marchio
+  // nel mix, e' terreno che si alza, non un oggetto nuovo
+  if (uProm.z > 0.001) {
+    vec2 dp = U0 - uProm.xy;
+    float pr = exp(-dot(dp, dp) / max(uProm.w * uProm.w, 1e-4));
+    field += uProm.z * pr * (0.72 + 0.28 * sin(uTime * 0.6 + dp.x * 4.3 - dp.y * 3.1)) * (1.0 - 0.8 * m);
+  }
 
 #ifdef LIQUID
   // il film sta SOPRA il campo: lo schiaccia dove e' spesso e ci mette il
@@ -972,7 +991,7 @@ function mount(canvas, config) {
 
   // estrusione del logo: texture su unità 4, nel programma che calcola l'altezza
   const logoProgram = heightProgram || lighting;
-  const logoUniforms = locate(logoProgram, ["uLogo", "uLogoAmount"]);
+  const logoUniforms = locate(logoProgram, ["uLogo", "uLogoAmount", "uProm"]);
   const logoTexture = gl.createTexture();
   gl.activeTexture(gl.TEXTURE4);
   gl.bindTexture(gl.TEXTURE_2D, logoTexture);
@@ -985,6 +1004,7 @@ function mount(canvas, config) {
   gl.useProgram(logoProgram);
   gl.uniform1i(logoUniforms.uLogo, 4);
   gl.uniform1f(logoUniforms.uLogoAmount, 0);
+  gl.uniform4f(logoUniforms.uProm, 0, 0, 0, 0.3);
   if (config.logoSrc) {
     const logoImage = new Image();
     logoImage.onload = () => {
@@ -998,6 +1018,9 @@ function mount(canvas, config) {
   let logoTarget = config.logoAmount ?? 0;
   let liquidAmountTarget = 0;
   let liquidAmountCurrent = 0;
+  // il promontorio: ogni tanto (12-26s) il campo si alza in un punto per
+  // qualche secondo e si riassorbe — una campana smootherstep, mai un salto
+  const prom = { x: 0, y: 0, r: 0.35, peak: 0, t0: -1, dur: 0, next: 7 + Math.random() * 9 };
   let logoCurrent = 0;
 
   // maschera del marchio per la turbolenza nel fluido: unità 5, sempre sua
@@ -1551,7 +1574,12 @@ function mount(canvas, config) {
     }
 
     // ---- il film liquido: l'integrazione del campo di spessore ------------
-    if (liquidProgram && !reduceMotion) {
+    // Con la scena di apertura il film sta a peso zero MA la simulazione
+    // continuava a integrare a pieno regime: da sola raddoppiava il costo
+    // dell'intera home (misurato 47 → 120 fps col ?noliquid). A peso zero
+    // il campo si congela e riparte identico quando la scena ∞ lo riaccende.
+    const liquidAlive = liquidAmountTarget > 0 || liquidAmountCurrent > 0.003;
+    if (liquidProgram && !reduceMotion && liquidAlive) {
       // la bagnabilita' del substrato deriva lentissima (ciclo ~80 s di
       // pattern): i buchi non si aprono due volte negli stessi punti
       liquidSeed += dt * 0.012;
@@ -1583,6 +1611,35 @@ function mount(canvas, config) {
         liquidAmountCurrent,
       );
       if (reduceMotion) warmed = false;
+    }
+
+    // ---- il promontorio occasionale ---------------------------------------
+    if (!reduceMotion) {
+      if (prom.t0 < 0 && seconds > prom.next) {
+        prom.t0 = seconds;
+        prom.dur = 7 + Math.random() * 5;
+        // mai al centro esatto (li' c'e' il marchio): un anello attorno
+        const an = Math.random() * 6.2832;
+        const rr = 0.35 + Math.random() * 0.5;
+        prom.x = Math.cos(an) * rr * (gl.canvas.width / Math.max(gl.canvas.height, 1));
+        prom.y = Math.sin(an) * rr;
+        prom.r = 0.26 + Math.random() * 0.3;
+        prom.peak = 0.5 + Math.random() * 0.55;
+      }
+      let pa = 0;
+      if (prom.t0 >= 0) {
+        const p = (seconds - prom.t0) / prom.dur;
+        if (p >= 1) {
+          prom.t0 = -1;
+          prom.next = seconds + 12 + Math.random() * 14;
+        } else {
+          const bell = p < 0.5 ? p * 2 : (1 - p) * 2;
+          const e = bell * bell * bell * (bell * (bell * 6 - 15) + 10);
+          pa = prom.peak * e;
+        }
+      }
+      gl.useProgram(logoProgram);
+      gl.uniform4f(logoUniforms.uProm, prom.x, prom.y, pa, prom.r);
     }
 
     // ---- il respiro: l'unica cosa continua del dream mode -----------------

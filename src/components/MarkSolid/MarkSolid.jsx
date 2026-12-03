@@ -441,7 +441,8 @@ export default function MarkSolid({
       // ogni fotogramma — un getBoundingClientRect per frame e' un reflow.
       const center = { x: 0.5, y: 0.5 };
       // la lampada come la vede la PIETRA: inseguita, non copiata (vedi sotto)
-      const lampSm = { x: 1, y: 0, i: 0, seen: false };
+      const lampSm = { x: 1, y: 0, i: 0, ir: 0, seen: false };
+      const lampKeyTmp = new THREE.Vector3();
       const rawLamp =
         typeof location !== "undefined" &&
         new URLSearchParams(location.search).has("lampraw");
@@ -489,6 +490,9 @@ export default function MarkSolid({
       // Il beccheggio resta la META' del giro e sotto il mezzo radiante: la
       // rotazione e' interessante finche' il marchio non si corica.
       const mouse = { x: 0, y: 0, last: 0 };
+      // energia del GESTO: cresce con la corsa del puntatore, decade da
+      // sola — e' lei a sollevare la crosta (vedi il blocco uRegR)
+      const gest = { v: 0, px: 0, py: 0, nx: 0, ny: 0 };
       const onMove = (e) => {
         // durante un drag la camera e' della home (useLookDrift): se anche il
         // marchio inseguisse il puntatore si muoverebbero due cose insieme, ed
@@ -501,8 +505,52 @@ export default function MarkSolid({
         mouse.y = Math.max(-0.42, Math.min(0.42, shape(ny) * 0.5));
         mouse.last = performance.now();
         uniforms.uMouse.value.set(nx, ny);
+        gest.v = Math.min(2.2, gest.v + (Math.abs(mouse.x - gest.px) + Math.abs(mouse.y - gest.py)) * 6);
+        gest.px = mouse.x;
+        gest.py = mouse.y;
+        gest.nx = nx;
+        gest.ny = ny;
       };
       if (!coarse) window.addEventListener("pointermove", onMove, { passive: true });
+
+      // TELEFONO (03.12): niente puntatore, ma c'e' il giroscopio — il
+      // solido asseconda l'INCLINAZIONE del device, sommata al giro
+      // automatico come fosse la mano. Il riposo si auto-calibra con una
+      // EMA lunga: conta come lo muovi, non come lo tieni in mano — e
+      // dopo il gesto la presa LASCIA da sola (stesso hold del mouse).
+      // Su iOS il sensore vuole un permesso, e la richiesta vale solo
+      // dentro un gesto: si arma al primo tocco.
+      let tiltRest = null;
+      const onTilt = (e) => {
+        if (e.gamma == null || e.beta == null) return;
+        if (!tiltRest) tiltRest = { b: e.beta, g: e.gamma };
+        tiltRest.b += (e.beta - tiltRest.b) * 0.006;
+        tiltRest.g += (e.gamma - tiltRest.g) * 0.006;
+        const dx = Math.max(-28, Math.min(28, e.gamma - tiltRest.g));
+        const dy = Math.max(-24, Math.min(24, e.beta - tiltRest.b));
+        mouse.x = (dx / 28) * 0.4;
+        mouse.y = (dy / 24) * 0.22;
+        mouse.last = performance.now();
+      };
+      const armTilt = () => {
+        window.removeEventListener("touchend", armTilt);
+        const DO = window.DeviceOrientationEvent;
+        if (DO?.requestPermission) {
+          DO.requestPermission()
+            .then((s) => {
+              if (s === "granted")
+                window.addEventListener("deviceorientation", onTilt, { passive: true });
+            })
+            .catch(() => {});
+        } else {
+          window.addEventListener("deviceorientation", onTilt, { passive: true });
+        }
+      };
+      if (coarse) {
+        if (window.DeviceOrientationEvent?.requestPermission)
+          window.addEventListener("touchend", armTilt, { passive: true });
+        else armTilt();
+      }
 
       // ------------------------------------------------------------- regia
       let keyMove = 0;
@@ -517,7 +565,9 @@ export default function MarkSolid({
       let keyAngle = 0.68;
       let emaMs = 16;
       let lastT = performance.now();
-      let cool = 0;
+      // niente adattamento nei primi ~2.5s: il caricamento della home rende
+      // ogni frame lento e inchiodava la scala in basso per sempre
+      let cool = 150;
       let ready = false;
       let raf = 0;
 
@@ -545,7 +595,9 @@ export default function MarkSolid({
           scale = Math.max(0.6, scale - 0.1);
           resize();
           cool = 45;
-        } else if (emaMs < 12 && scale < QUALITY.scale) {
+        } else if (emaMs < 17.2 && scale < QUALITY.scale) {
+          // 17.2 e non 12: sotto vsync a 60Hz un frame "a posto" dura
+          // ~16.7ms — con la soglia a 12 la scala non risaliva MAI
           scale = Math.min(QUALITY.scale, scale + 0.08);
           resize();
           cool = 90;
@@ -795,6 +847,26 @@ export default function MarkSolid({
             1.0 + wob(15.1, 4.6, 0.13),    // fianchi: il riferimento
             0.74 + wob(29.9, 1.2, 0.09),   // pupille: consumate
           );
+          // IL GESTO SOLLEVA LA CROSTA (03.12): dove passa la mano, la
+          // materia si estrude — l'energia del gesto si scarica sulla
+          // REGIONE verso cui punta il puntatore (le regioni sono coppie
+          // simmetriche: si sceglie per tipo, non per punto) e decade in
+          // un secondo scarso. Tetto 0.38 per non sfondare il budget di
+          // marcia (oltre tornano le lamelle).
+          gest.v *= Math.exp(-dt / 0.9);
+          if (gest.v > 0.01) {
+            const ax = Math.abs(gest.nx);
+            const ay = Math.abs(gest.ny);
+            const wS = Math.max(0, 1 - Math.hypot(ax, ay) * 1.6);
+            const wA = Math.min(1, Math.max(0, ay * 1.4 - 0.15));
+            const wF = Math.min(1, Math.max(0, ax * 1.5 - 0.1));
+            const wP = Math.max(0, 1 - ax * 2.2) * Math.min(1, Math.max(0, ay * 2.0));
+            const g = Math.min(0.38, gest.v * 0.3);
+            rr.x += g * wS;
+            rr.y += g * wA;
+            rr.z += g * wF;
+            rr.w += g * wP;
+          }
           // uDepth e' il mezzo-spessore della MODALITA' PIATTA, che ormai non
           // si raggiunge piu': resta agganciato al tubo cosi' che il filo di
           // mescolanza residuo non assottigli la sezione tonda appena fatta.
@@ -836,12 +908,16 @@ export default function MarkSolid({
           let tx = lampSm.x;
           let ty = lampSm.y;
           let ti = 0;
+          let tiRaw = 0;
           if (L && L.i > 0.001) {
             tx = (L.x - center.x) * aspect;
             ty = center.y - L.y;
             // cade con la distanza: accende quando PASSA, non in permanenza
             const d2 = tx * tx + ty * ty;
             ti = L.i * Math.exp(-d2 * 1.4) * 1.6;
+            // ...ma la DIREZIONE della chiave deve sentire la lampada anche
+            // da lontano (senza falloff): e' il peso dell'inclinazione sotto
+            tiRaw = L.i;
             if (L.col) uniforms.uLampCol.value.setRGB(L.col[0], L.col[1], L.col[2]);
           }
           if (rawLamp) {
@@ -858,8 +934,22 @@ export default function MarkSolid({
             lampSm.y += (ty - lampSm.y) * kd;
             lampSm.i += (ti - lampSm.i) * ki;
           }
+          lampSm.ir = (lampSm.ir ?? 0) + (tiRaw - (lampSm.ir ?? 0)) * (1 - Math.exp(-dt / 0.55));
           uniforms.uLampDir.value.set(lampSm.x, lampSm.y, 0.34).normalize();
           uniforms.uLampI.value = lampSm.i;
+
+          // LA CHIAVE SI INCLINA VERSO LA LAMPADA (03.12): quando il campo
+          // si accende da una parte, la pietra deve ricevere luce da quella
+          // parte — con la chiave fissa a sinistra e il fondo chiaro a
+          // destra, fondo e marchio tornavano due scene sovrapposte (il
+          // "rotto"). Peso dall'intensita' della lampada SENZA falloff di
+          // distanza (una luce lontana orienta comunque), mai oltre meta':
+          // il chiaroscuro alto-a-sinistra di base resta il carattere.
+          const lw = Math.min(0.5, (lampSm.ir ?? 0) * 0.9);
+          if (lw > 0.003) {
+            lampKeyTmp.set(lampSm.x, Math.max(lampSm.y, -0.15) + 0.25, 0.55).normalize();
+            uniforms.uKeyDir.value.lerp(lampKeyTmp, lw).normalize();
+          }
         }
 
         {
@@ -937,6 +1027,8 @@ export default function MarkSolid({
         cancelAnimationFrame(raf);
         ro.disconnect();
         if (!coarse) window.removeEventListener("pointermove", onMove);
+        window.removeEventListener("touchend", armTilt);
+        window.removeEventListener("deviceorientation", onTilt);
         if (apiRef) apiRef.current = null;
         uniforms.uGlyph.value?.dispose();
         rtCur.dispose(); rtAcc.dispose(); rtOld.dispose();

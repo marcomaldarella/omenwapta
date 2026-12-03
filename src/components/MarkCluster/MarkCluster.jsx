@@ -41,12 +41,15 @@ export default function MarkCluster({
   releases,
   extraMedia = [],
   onHover,
+  onSelect,
   view = 0,
   visible = true,
 }) {
   const canvasRef = useRef(null);
   const hoverRef = useRef(onHover);
   hoverRef.current = onHover;
+  const selectRef = useRef(onSelect);
+  selectRef.current = onSelect;
   const visibleRef = useRef(visible);
   visibleRef.current = visible;
 
@@ -60,6 +63,10 @@ export default function MarkCluster({
     const mouse = { x: -9999, y: -9999, inside: false };
     const reveal = { value: 0 };
     let lastHoverKey = null;
+    // la release del piano a fuoco in questo istante (per il click) e il
+    // punto di pressione: un click è selezione solo se NON è stato un drag
+    let currentRelease = null;
+    const press = { x: 0, y: 0, t: 0, on: false };
 
     /* Nel giro non passano solo le cover. Ogni release può portarsi dietro
        i suoi video, che entrano SUBITO DOPO la sua cover: così restano
@@ -97,8 +104,10 @@ export default function MarkCluster({
     const media = tiles.map((tile) => {
       if (tile.kind === "image") {
         const img = new Image();
-        img.src = tile.src;
-        return { tile, img, video: null };
+        // LAZY (03.12): la src parte da armMedia() — alla prima apertura
+        // della scena o dopo qualche secondo di quiete. Al mount della home
+        // questa scena e' nascosta e scaricava ~8 MB di cover+video.
+        return { tile, img, video: null, arm: () => { img.src = tile.src; } };
       }
       const video = document.createElement("video");
       // l'ORDINE conta: Safari decide la policy di autoplay nell'istante in
@@ -118,7 +127,8 @@ export default function MarkCluster({
       // niente crossOrigin: la tela non viene mai riletta con getImageData,
       // mentre la richiesta con CORS sul CDN puo' fallire in silenzio e
       // lasciare il video fermo sul poster (stessa scelta fatta per le cover)
-      video.src = tile.src;
+      // (la src arriva da armMedia(), DOPO gli attributi: l'ordine che
+      // Safari pretende resta rispettato)
       // autoplay robusto: se la scena era gia' visibile quando il file
       // arriva, il play parte da qui (il gate su `visible` scatta solo al
       // CAMBIO di stato e un video lento restava fermo sul poster).
@@ -132,14 +142,32 @@ export default function MarkCluster({
       let img = null;
       if (tile.poster) {
         img = new Image();
-        img.src = tile.poster;
       }
-      return { tile, img, video };
+      return {
+        tile,
+        img,
+        video,
+        arm: () => {
+          if (img) img.src = tile.poster;
+          video.src = tile.src;
+        },
+      };
     });
 
     const hasVideo = media.some((m) => m.video);
     let lastVideoState = null;
     let videoRetry = 0;
+
+    // il caricamento vero dei media: una volta sola, alla prima apertura
+    // della scena oppure dopo 6s di quiete (cosi' lo switch resta istantaneo
+    // ma la home non paga il peso all'arrivo)
+    let mediaArmed = false;
+    const armMedia = () => {
+      if (mediaArmed) return;
+      mediaArmed = true;
+      for (const m of media) m.arm();
+    };
+    const armTimer = setTimeout(armMedia, 6000);
 
     // path1 scalato; 714 punti densi → interpolazione lineare sul poligono chiuso
     const pts = path1.map(([x, y, z]) => [
@@ -246,8 +274,28 @@ export default function MarkCluster({
       mouse.seen = true;
     }
 
-    function onPointerEnd() {
+    function onPointerDown(e) {
+      if (e.button !== undefined && e.button !== 0) return;
+      press.on = true;
+      press.x = e.clientX;
+      press.y = e.clientY;
+      press.t = performance.now();
+    }
+
+    function onPointerEnd(e) {
       mouse.touchY = undefined;
+      if (!press.on) return;
+      press.on = false;
+      // selezione: pressione breve e ferma sul piano a fuoco — un drag
+      // (>6px, gotcha pointerCapture) o una pausa lunga non navigano
+      const moved = Math.hypot(e.clientX - press.x, e.clientY - press.y);
+      if (
+        visibleRef.current &&
+        currentRelease &&
+        moved < 6 &&
+        performance.now() - press.t < 600
+      )
+        selectRef.current?.(currentRelease);
     }
 
     function onPointerLeave() {
@@ -261,6 +309,8 @@ export default function MarkCluster({
       raf = requestAnimationFrame(frame);
       const dt = Math.min((now - last) / 1000, 0.05);
       last = now;
+
+      if (!mediaArmed && visibleRef.current) armMedia();
 
       const vw = canvas.clientWidth;
       const vh = canvas.clientHeight;
@@ -304,8 +354,13 @@ export default function MarkCluster({
         }
       }
 
+      // scena nascosta: niente fisica né disegno — il gate dei video qui
+      // sopra è già passato (li mette in pausa), il loop resta vivo a
+      // costo zero e riparte al rientro senza salti (dt è clampato)
+      if (!visibleRef.current) return;
+
       // crociera lenta + inseguimento easato del target
-      if (visibleRef.current) targetT += dt * config.cruise;
+      targetT += dt * config.cruise;
       camT += (targetT - camT) * (1 - Math.exp(-dt * config.ease));
 
       // inversione come nel repo: scroll giù = avanti lungo la curva
@@ -495,9 +550,11 @@ export default function MarkCluster({
         : null;
       // i media sciolti non hanno una release: su di loro non compare nulla
       const key = target ? target.idx : null;
+      currentRelease = key === null ? null : tiles[key].release;
+      canvas.dataset.focus = currentRelease ? "1" : "";
       if (key !== lastHoverKey) {
         lastHoverKey = key;
-        hoverRef.current?.(key === null ? null : tiles[key].release);
+        hoverRef.current?.(currentRelease);
       }
     }
 
@@ -505,12 +562,14 @@ export default function MarkCluster({
     raf = requestAnimationFrame(frame);
     window.addEventListener("resize", resize);
     window.addEventListener("pointermove", onPointerMove, { passive: true });
+    window.addEventListener("pointerdown", onPointerDown, { passive: true });
     window.addEventListener("pointerup", onPointerEnd, { passive: true });
     window.addEventListener("wheel", onWheel, { passive: true });
     document.documentElement.addEventListener("pointerleave", onPointerLeave);
 
     return () => {
       disposed = true;
+      clearTimeout(armTimer);
       cancelAnimationFrame(raf);
       for (const m of media) {
         if (!m.video) continue;
@@ -520,6 +579,7 @@ export default function MarkCluster({
       }
       window.removeEventListener("resize", resize);
       window.removeEventListener("pointermove", onPointerMove);
+      window.removeEventListener("pointerdown", onPointerDown);
       window.removeEventListener("pointerup", onPointerEnd);
       window.removeEventListener("wheel", onWheel);
       document.documentElement.removeEventListener("pointerleave", onPointerLeave);

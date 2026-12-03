@@ -134,6 +134,31 @@ export default function ReleaseTerrain({ releases, visible = true, exiting = fal
       scene.environment = null;
 
       const texLoader = new THREE.TextureLoader();
+      // LAZY (03.12): le cover del land NON si scaricano al mount della home
+      // (questa scena nasce nascosta e pesava ~3.5 MB sull'arrivo) — i fetch
+      // partono alla prima apertura della scena o dopo 6s di quiete. La
+      // texture torna subito vuota e si riempie quando il file arriva,
+      // come con una rete lenta.
+      const texQueue = [];
+      let texArmed = false;
+      const armTex = () => {
+        if (texArmed) return;
+        texArmed = true;
+        for (const go of texQueue) go();
+        texQueue.length = 0;
+      };
+      const texArmTimer = setTimeout(armTex, 6000);
+      const lazyTex = (url) => {
+        const t = new THREE.Texture();
+        const go = () =>
+          new THREE.ImageLoader().load(url, (img) => {
+            t.image = img;
+            t.needsUpdate = true;
+          });
+        if (texArmed) go();
+        else texQueue.push(go);
+        return t;
+      };
       // 700 -> 1200: a dpr 2 la cover a fuoco occupa ~1000 px fisici e a 700
       // veniva INGRANDITA (immagine molle). 1200 copre anche gli schermi
       // grandi senza pesare troppo.
@@ -141,7 +166,7 @@ export default function ReleaseTerrain({ releases, visible = true, exiting = fal
         // v=2: le risposte TRONCATE di prima restano in cache del browser con
         // Cache-Control immutable; cambiare la URL e' l'unico modo di
         // scavalcarle senza chiedere a mano uno svuotamento cache
-        const t = texLoader.load(
+        const t = lazyTex(
           `/api/cover?v=3&u=${encodeURIComponent(`${r.cover}?w=${size}&h=${size}&fit=crop&auto=format`)}`,
         );
         t.colorSpace = THREE.SRGBColorSpace;
@@ -323,7 +348,11 @@ export default function ReleaseTerrain({ releases, visible = true, exiting = fal
           uL: { value: new THREE.Vector3(0, 1, 0) },
           uPx: { value: 0.002 },
           uFoc: { value: 4.6 / AV_UNIT },
-          uDk: { value: GMETA.dk },
+          // 03.12, Marco: "la duna piu' definita come la texture in home" —
+          // la crosta sale di un terzo e le Dune non scendono mai sotto 0.7
+          // (dk nativo .4 = quasi lisce). Si scala l'INGRESSO, le formule
+          // di A|V restano identiche.
+          uDk: { value: Math.max(0.7, GMETA.dk) * 1.35 },
           uDs: { value: AV.DS },
           uDh: { value: null },
           uDa: { value: null },
@@ -742,7 +771,7 @@ export default function ReleaseTerrain({ releases, visible = true, exiting = fal
       const backMaterial = (r) => {
         if (!r.back) return paperDark;
         if (backCache.has(r.slug)) return backCache.get(r.slug);
-        const t = texLoader.load(
+        const t = lazyTex(
           `/api/cover?v=3&u=${encodeURIComponent(`${r.back}?w=1200&h=1200&fit=crop&auto=format`)}`,
         );
         t.colorSpace = THREE.SRGBColorSpace;
@@ -804,7 +833,7 @@ export default function ReleaseTerrain({ releases, visible = true, exiting = fal
           const lab = labelUrl(r.slug);
           const labTex = lab
             ? (() => {
-                const t = texLoader.load(`/api/cover?v=3&u=${encodeURIComponent(lab)}`);
+                const t = lazyTex(`/api/cover?v=3&u=${encodeURIComponent(lab)}`);
                 t.colorSpace = THREE.SRGBColorSpace;
                 t.anisotropy = 4;
                 return t;
@@ -1175,6 +1204,7 @@ export default function ReleaseTerrain({ releases, visible = true, exiting = fal
 
       const frame = (now) => {
         raf = requestAnimationFrame(frame);
+        if (!texArmed && visRef.current) armTex();
         const dt = Math.min((now - last) / 1000, 0.05);
         last = now;
         if (!visRef.current) {
@@ -1233,7 +1263,7 @@ export default function ReleaseTerrain({ releases, visible = true, exiting = fal
             landUni.uHb.value = g.B.hTex;
             landUni.uAb.value = g.B.aTex;
             landUni.uBl.value = g.e;
-            landUni.uDk.value = g.dk;
+            landUni.uDk.value = Math.max(0.7, g.dk) * 1.35; // vedi nota su uDk
             landUni.uA.value = 0.26 * g.exp;
           }
           // 0.0016 era un centimetro al secondo: non si vedeva. Qui la
@@ -1338,6 +1368,7 @@ export default function ReleaseTerrain({ releases, visible = true, exiting = fal
 
       cleanup = () => {
         cancelAnimationFrame(raf);
+        clearTimeout(texArmTimer);
         ro.disconnect();
         host.removeEventListener("pointerdown", down);
         window.removeEventListener("pointermove", move);
