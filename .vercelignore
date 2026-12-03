@@ -1,0 +1,8 @@
+# I lab (/terrain, /objects) in produzione sono 404: i loro asset pesanti
+# restano fuori dal deploy. Il sito usa SOLO le heightmap a 512.
+public/terrain/g0.png
+public/terrain/g1.png
+public/terrain/g2.png
+public/terrain/g3.png
+public/terrain/g4.png
+public/lab

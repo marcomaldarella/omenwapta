@@ -19,6 +19,7 @@
 // ---------------------------------------------------------------------------
 
 import { useEffect, useRef } from "react";
+import { notFound } from "next/navigation";
 import {
   AV,
   AV_UNIT,
@@ -175,6 +176,9 @@ void main(){
 `;
 
 export default function TerrainSolo() {
+  // lab di sviluppo: in produzione non esiste (le heightmap full-size che
+  // usa non si deployano, vedi .vercelignore — il sito usa le 512)
+  if (process.env.NODE_ENV === "production") notFound();
   const hostRef = useRef(null);
 
   useEffect(() => {

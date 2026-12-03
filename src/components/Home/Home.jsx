@@ -131,7 +131,31 @@ export default function Home({ releases, extraMedia = [] }) {
     },
     [router, driftApi],
   );
-  useEffect(() => () => clearTimeout(leaveTimer.current), []);
+  useEffect(() => {
+    // Next 16 tiene la home MONTATA durante la navigazione (Activity, per
+    // il back istantaneo): tornando indietro non c'è un nuovo mount, ma
+    // gli effetti ripartono — ed è qui che la scena uscita col taglio va
+    // riarmata, altrimenti resta congelata in is-leaving con la UI via
+    // e il timer di sicurezza armato blocca ogni navigazione successiva.
+    clearTimeout(leaveTimer.current);
+    leaveTimer.current = null;
+    setLeaving(false);
+    driftApi.current?.reset?.();
+    return () => clearTimeout(leaveTimer.current);
+  }, [driftApi]);
+
+  // il click sul piano a fuoco dell'orbita: stessa uscita di scena del menu
+  const onOrbitSelect = useCallback(
+    (release) => {
+      if (!release?.slug || leaveTimer.current) return;
+      const href = `/releases/${release.slug}`;
+      leaveTimer.current = 1;
+      setLeaving(true);
+      driftApi.current.flyOut(() => router.push(href));
+      leaveTimer.current = setTimeout(() => router.push(href), 1600);
+    },
+    [router, driftApi],
+  );
 
   // il cambio vista e' un VOLO DI CAMERA, non un crossfade: la scena che
   // lascia fa zoom-out con una rotazione, quella che arriva entra con lo
@@ -248,6 +272,7 @@ export default function Home({ releases, extraMedia = [] }) {
             releases={releases}
             extraMedia={extraMedia}
             onHover={onHover}
+            onSelect={onOrbitSelect}
             view={1}
             visible={scene === "orbit"}
           />

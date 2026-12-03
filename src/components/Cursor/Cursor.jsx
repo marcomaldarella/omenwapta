@@ -40,6 +40,9 @@ export default function Cursor({ hideNative = true }) {
 
   useEffect(() => {
     if (!window.matchMedia("(pointer: fine)").matches) return;
+    // nello Studio (/admin) si lavora: lì il cursore resta quello del
+    // sistema — il mirino è l'esperienza del sito, non del CMS
+    if (window.location.pathname.startsWith("/admin")) return;
     setEnabled(true);
   }, []);
 

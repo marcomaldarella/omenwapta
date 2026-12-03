@@ -1,6 +1,7 @@
 "use client";
 
 import { useEffect, useRef } from "react";
+import { notFound } from "next/navigation";
 import "./objects.css";
 
 /**
@@ -95,6 +96,9 @@ function makeRingMaps(THREE, { size = 1024, period = 4, inner = 0.3, outer = 0.9
 }
 
 export default function ObjectsPage() {
+  // lab di sviluppo: in produzione non esiste (e i suoi asset non si
+  // deployano, vedi .vercelignore)
+  if (process.env.NODE_ENV === "production") notFound();
   const hostRef = useRef(null);
 
   useEffect(() => {
