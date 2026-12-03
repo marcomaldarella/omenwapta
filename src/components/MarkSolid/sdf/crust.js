@@ -327,6 +327,7 @@ vec3 crustBumpNormal(vec3 p, vec3 n, float t){
 // --------------------------------------------------------------- le impronte
 float sculptField(vec3 p, float d){
   gExcite = 0.0;
+  float dIn = d; // il campo PRIMA delle impronte: e' il limite della materia
 
   // Eccitazione continua sotto il puntatore, anche senza impronte: ricostruisco
   // il raggio del mouse con la stessa base camera di renderScene e misuro
@@ -397,6 +398,9 @@ float sculptField(vec3 p, float d){
   }
 
   gExcite = clamp(gExcite, 0.0, 1.0);
-  return d;
+  // IL LIMITE (03.12, Marco): la materia del gesto e' una PELLE ADERENTE —
+  // non puo' alzarsi piu' di 0.03 dalla superficie vera, quindi mai
+  // gonfiarsi nel vuoto fuori dalla sagoma del marchio
+  return max(d, dIn - 0.03);
 }
 `;

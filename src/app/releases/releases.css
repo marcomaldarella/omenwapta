@@ -122,22 +122,16 @@
   font-variant-numeric: tabular-nums;
 }
 
-/* catalogo + formato: LA STESSA PILLOLA della vista cards (vasca
-   antracite, fillet a doppio filo) — un solo linguaggio di selezione
-   in tutto il sito. Il bordeaux era un'altra cosa, bocciato. */
+/* catalogo + formato: lo stesso RETTANGOLO del tag di /events — sfondo
+   d'inchiostro pieno, testo in negativo. Pillole e bordeaux: bocciati. */
 .cc-cat {
-  display: inline-flex;
-  align-items: center;
+  display: inline-block;
+  padding: 0.25em 0.42em;
+  background: var(--ink);
+  color: var(--bg);
   font-size: 9px;
+  font-weight: 300;
   line-height: 1;
-  padding: 4px 10px 5px;
-  border-radius: 999px;
-  background: #141516;
-  color: var(--ink-dim);
-  box-shadow:
-    inset 0 0 0 1px rgba(255, 255, 255, 0.07),
-    inset 0 1px 0 rgba(255, 255, 255, 0.1),
-    0 1px 3px rgba(0, 0, 0, 0.55);
   letter-spacing: -0.01em;
   font-variant-numeric: tabular-nums;
 }
@@ -156,4 +150,9 @@
   display: inline-block;
   transform: scaleX(var(--display-stretch));
   transform-origin: 100% 50%;
+}
+
+/* gerarchia artista/titolo: l'artista scende di tono, il titolo tiene */
+.cc-artist {
+  opacity: 0.55;
 }

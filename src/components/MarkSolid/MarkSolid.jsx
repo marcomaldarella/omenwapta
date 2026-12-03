@@ -541,13 +541,16 @@ export default function MarkSolid({
         if (t <= 0) return;
         const px = sv.ro.x + sv.rd.x * t;
         const py = sv.ro.y + sv.rd.y * t;
-        // solo sul corpo del marchio: fuori il blob fluttuerebbe nel vuoto
-        if (Math.hypot(px, py * 0.72) > 0.78) return;
+        // solo sul corpo del marchio (ellisse dell'otto: stretto e alto) —
+        // il limite vero e' la pelle aderente nella SDF, questo risparmia
+        // impronte buttate
+        if (Math.hypot(px / 0.58, py / 0.92) > 1) return;
         sculpt.push({
           p: new THREE.Vector3(px, py, 0),
           r: 0.045 + Math.random() * 0.04,
           born: performance.now(),
-          life: 2400 + Math.random() * 1400,
+          // vita corta: il morphing del gesto deve correre con la mano
+          life: 1400 + Math.random() * 800,
         });
         if (sculpt.length > MAX_SCULPT) sculpt.shift();
       };

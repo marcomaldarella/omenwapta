@@ -68,7 +68,7 @@ export default async function ReleasesPage() {
                   </span>
                 </span>
                 <span className="cc-name">
-                  {r.artist} — {r.title}
+                  <span className="cc-artist">{r.artist}</span> — {r.title}
                 </span>
               </span>
             </a>
