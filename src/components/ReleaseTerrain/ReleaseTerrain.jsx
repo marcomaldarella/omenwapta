@@ -896,13 +896,28 @@ export default function ReleaseTerrain({ releases, visible = true, exiting = fal
 
         if (kind === "vinyl") {
           const S = 1.5;
-          const sleeve = new THREE.Mesh(new THREE.BoxGeometry(S, S, 0.016), [
+          // LA BUSTA E' UNA TASCA, NON UN PANNELLO: due falde con il disco
+          // IN MEZZO. Col box unico il vinile stava appoggiato DIETRO e di
+          // tre quarti si vedeva il disco intero dietro la cover; cosi' la
+          // falda del retro occlude la parte ancora "dentro" e il disco
+          // esce davvero dalla tasca.
+          const sleeve = new THREE.Group();
+          const plyFront = new THREE.Mesh(new THREE.BoxGeometry(S, S, 0.006), [
             paperSide, paperSide, paperSide, paperSide,
             coverMat,
-            backMaterial(r),
+            paperDark, // -z: interno della tasca
           ]);
+          plyFront.position.z = 0.011;
+          const plyBack = new THREE.Mesh(new THREE.BoxGeometry(S, S, 0.006), [
+            paperSide, paperSide, paperSide, paperSide,
+            paperDark, // +z: interno della tasca
+            backMaterial(r), // -z: il retro stampato
+          ]);
+          plyBack.position.z = -0.011;
+          plyFront.castShadow = plyFront.receiveShadow = !coarse;
+          plyBack.castShadow = plyBack.receiveShadow = !coarse;
+          sleeve.add(plyFront, plyBack);
           sleeve.position.y = S / 2 + 0.008;
-          sleeve.castShadow = sleeve.receiveShadow = !coarse;
           g.add(sleeve);
           // il disco: a riposo sbircia appena, nella coreografia ESCE
           const disc = new THREE.Group();
@@ -938,7 +953,10 @@ export default function ReleaseTerrain({ releases, visible = true, exiting = fal
           );
           hole.position.z = 0.0052;
           disc.add(hole);
-          disc.position.set(0.12, S / 2 + 0.008, -0.014);
+          // z=0: il disco vive NEL taglio della tasca, fra le due falde
+          // (falde a ±0.011 spesse 0.006 → facce interne a ±0.008; il
+          // disco con centrino e foro arriva a +0.0052, margine 0.0028)
+          disc.position.set(0.12, S / 2 + 0.008, 0);
           g.add(disc);
           item.parts = { sleeve, disc, discRestX: 0.12, discOutX: 0.95 };
         } else if (kind === "cd") {
