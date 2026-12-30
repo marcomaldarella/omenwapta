@@ -38,6 +38,8 @@ import {
 // sotto la fila di dischi non deve esistere
 const RELIEF_PIENO = /* glsl */ `
 float owRelief(vec2 w){ return 1.; }
+float owRidgeH(vec2 w){ return 0.; }
+float owMegaGate(vec2 w){ return 0.; }
 `;
 
 const VERT = /* glsl */ `

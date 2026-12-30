@@ -281,18 +281,26 @@ float owRelief(vec2 w){            // w = xz in unita' di SCENA
   float inner = 1. - clamp((r - (uArcR - 5.5)) / 3.9, 0., 1.);
   // mai smoothstep(hi,lo,x): edge0>edge1 e' UNDEFINED in GLSL
   float shelf = smoothstep(uShelfIn, uShelfOut, abs(r - uArcR));
-  float far   = clamp((-w.y - 2.) / 14., 0., 1.);
+  float far   = clamp((-w.y - 2.) / 16., 0., 1.);
   // il pavimento della mensola era al 10%: sotto i dischi il terreno
   // diventava una tavola e tutta la meta' bassa del quadro leggeva piatta.
   // A 0.26 il rilievo si sente anche li' — i pezzi continuano a stare in
-  // piano perche' la quota la prendono da qui, non da uno zero per decreto
-  // IL BORDO LONTANO SI SPIANA. Il piano finisce a -75 e quel taglio e'
-  // l'orizzonte: col terreno che scorre, la quota al bordo cambia e la
-  // linea dell'orizzonte si alza e si abbassa — di fronte al cielo nero
-  // legge come una fascia che respira, ed e' orrenda. Negli ultimi 14 di
-  // profondita' il rilievo va a zero: il taglio resta fermo e piatto.
-  float orlo = 1. - smoothstep(58., 72., -w.y);
-  return (0.42 + 0.58 * inner) * (0.26 + 0.74 * shelf) * (1. + far * 0.9) * orlo;
+  // piano perche' la quota la prendono da qui, non da uno zero per decreto.
+  // (niente orlo dal 30.12: col suolo raymarchato non c'e' piu' il bordo
+  // del piano da nascondere. La montagna di fondale NON sta qui: stirare
+  // solo in verticale il campo fine faceva caramello — sta in Mega(), in
+  // scala, col suo cancello qui sotto.)
+  return (0.42 + 0.58 * inner) * (0.26 + 0.74 * shelf) * (1. + far * 0.9);
+}
+// IL CANCELLO DEL FONDALE. La montagna grande (Mega in AV_HEIGHT_GLSL)
+// esiste solo oltre l'anello: sale dopo la coda e si azzera ESATTAMENTE
+// sulla banda della mensola, cosi' nessun disco — nemmeno quelli della
+// coda, gia' nascosti dalla mesa — si ritrova sepolto o in pendenza, e il
+// landHeight CPU che piazza i pezzi non deve saperne niente.
+float owMegaGate(vec2 w){
+  float r = length(vec2(w.x, w.y + uArcR));
+  return smoothstep(uArcR + 4., uArcR + 20., -w.y)
+       * smoothstep(uShelfIn, uShelfOut, abs(r - uArcR));
 }`;
 
 export const AV_HEIGHT_GLSL = /* glsl */ `
@@ -330,6 +338,27 @@ float Mc(vec2 p){
   float h = mix(ha, hb, b);
   return pow(clamp((h - .22) / .78, 0., 1.), 1.7) * uMac;
 }
+// LA MONTAGNA DI FONDALE (30.12): il livello sopra Mc, stessa costruzione
+// auto-simile (la mappa campionata ~4x piu' larga, ampiezza ~4x: i pendii
+// restano quelli VERI dell'erosione — stirare solo l'altezza faceva
+// plastilina). Il fine Hd continua a cavalcarci sopra, come il fine di
+// A|V cavalca Mc: e' da li' che viene l'iper-definizione. Scorre con uPan
+// a passo .028: il lontano deriva piano — parallasse, gratis.
+float Mega(vec2 p){
+  // .045 e non meno: a .028 nel quadro entrava un quarto di tile e il
+  // fondale dipendeva da che angolo della mappa capitava — spesso basso.
+  vec2 m = p * .045;
+  float b = wb(p);
+  float ha = textureLod(uHa, m, 5.).r;
+  float hb = b > 0. ? textureLod(uHb, m, 5.).r : ha;
+  float h = mix(ha, hb, b);
+  // RIDGED: il campo piegato sul suo mediano (1-|2h-1|). Le creste corrono
+  // sul contorno h=.5 della mappa — linee continue, da catena montuosa,
+  // e c'e' sempre massa: il mediano sta dappertutto, i massimi no (con la
+  // soglia sui massimi lo skyline dipendeva dall'angolo su cui capitavi).
+  float hr = 1. - abs(2. * h - 1.);
+  return pow(hr, 1.5) * uMac * 5.2;
+}
 // index.html:3925  H() + la nostra maschera e il centraggio sullo zero.
 // uPan e' il VOLO: la terra scorre sotto la scena. Scorre la MATERIA, non la
 // maschera — la mensola su cui stanno i dischi deve restare dov'e', o la
@@ -337,7 +366,8 @@ float Mc(vec2 p){
 float H(vec2 p, float l){
   vec2 q = p + uPan;
   vec2 w = p * (uAV / uSc);
-  return (Hd(q, l) + Mc(q) - uH0) * owRelief(w) + owRidgeH(w) / uAV;
+  return (Hd(q, l) + Mc(q) - uH0) * owRelief(w) + owRidgeH(w) / uAV
+       + Mega(q) * owMegaGate(w);
 }
 // solo lo strato macro, mascherato: e' quello che porta la GEOMETRIA
 float Hgeo(vec2 p){ return (Mc(p + uPan) - uH0) * owRelief(p * (uAV / uSc)); }
@@ -480,6 +510,14 @@ AvLand avLand(vec3 P, vec3 rd, float t, float shDisc){
   float crack = smoothstep(.012, .1, cav);
   col += uAcc * crack * .2;
 
+  // L'ESPOSIZIONE (uA) ENTRA QUI, PRIMA DELL'ATMOSFERA (30.12). A|V scrive
+  // col*uA alla fine ma con uA=1: nebbia e fog escono a livello pieno, ed
+  // e' DA LI' che viene la profondita' del suo quadro. Il nostro 0.42,
+  // applicato a tutto, spegneva anche l'aria (0.42*0.025 = invisibile) e
+  // le montagne uscivano una massa nera senza piani. Ora il dimmer e' solo
+  // della PIETRA; l'aria resta quella nativa. Le formule sotto non cambiano.
+  col *= uA;
+
   // index.html:3961 — la nebbia sta nelle valli e deriva in banchi
   float mh = uAmp + uMac;
   float vm = (1. - exp(-t * .55)) * exp(-max(0., P.y) / max(.02, mh * .55)) * .6;
@@ -491,7 +529,7 @@ AvLand avLand(vec3 P, vec3 rd, float t, float shDisc){
   float fog = exp(-max(0., t - .1) * .32);
   col = col * fog + uHaze * (1. - fog) * (.025 + .08 * sc2);
 
-  return AvLand(col * uA, t);
+  return AvLand(col, t);
 }`;
 
 // ---- la banda d'orizzonte, index.html:3929 e 3936 -------------------------
@@ -544,6 +582,17 @@ void main(){
   // esposizione del passaggio (1 di default: quella del terreno vive nel
   // suo uA, come in A|V che scrive col*uA, index.html:3963)
   vec3 c = texture2D(tDiffuse, vUv).rgb * uExp;
+  // L'ENCODE STA IN TESTA (30.12), non dopo il contrasto. Tutta la catena
+  // di A|V (grana nella luce, spalla, saturazione, contrasto a perno 0.5)
+  // e' tarata su VALORI DA SCHERMO. Con l'encode in coda il contrasto
+  // girava sui valori lineari e il perno a 0.5 schiacciava a zero tutto
+  // cio' che a schermo vale meno di ~0.2 — il suolo de-codificato del
+  // quad raymarchato usciva NERO PIENO. Qui chi lavora in lineare (i
+  // materiali three) viene portato a schermo subito, e da li' in poi la
+  // catena e' quella nativa; chi e' gia' da schermo (uSrgb 0) non si tocca.
+  if (uSrgb > .5)
+    c = mix(pow(max(c, 0.), vec3(0.41666)) * 1.055 - vec3(0.055), c * 12.92,
+            vec3(lessThanEqual(c, vec3(0.0031308))));
   vec2 px0 = vUv * uRes;
 
   // index.html:1620 — la grana nasce nella luce, nuova a ogni fotogramma
@@ -582,12 +631,10 @@ void main(){
   // index.html:1628 — contrasto attorno al medio
   c = clamp((c - .5) * uCon + .5, 0., 1.);
 
-  // encode lineare -> sRGB solo per chi lavora in lineare (i materiali di
-  // three). A|V no: la sua LUT finale e' l'identita' (index.html:2104), i
-  // suoi numeri sono gia' da schermo — l'encode in piu' alzava 0.3 a 0.58 ed
-  // e' quello che slavava il terreno.
-  if (uSrgb > .5)
-    c = mix(pow(c, vec3(0.41666)) * 1.055 - vec3(0.055), c * 12.92, vec3(lessThanEqual(c, vec3(0.0031308))));
+  // (l'encode lineare -> sRGB che stava qui e' salito in testa al
+  // passaggio: vedi sopra. A|V non ne ha mai avuto uno — la sua LUT finale
+  // e' l'identita', index.html:2104 — e l'encode in piu' sul suolo gia' da
+  // schermo e' quello che lo slavava.)
 
   // index.html:1634 — la vignetta a tre tratti, in spazio di visione
   if (uVop > .002) {

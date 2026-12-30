@@ -255,11 +255,11 @@ export default function ReleaseTerrain({ releases, visible = true, exiting = fal
           Math.max(0, (Math.abs(r - ARC_R) - SHELF_IN) / (SHELF_OUT - SHELF_IN)),
         );
         const shelf = s * s * (3 - 2 * s);
-        const far = Math.min(1, Math.max(0, (-z - 2) / 14));
-        // il bordo lontano si spiana: vedi owRelief in avTerrain.js
-        const e = Math.min(1, Math.max(0, (-z - 58) / 14));
-        const orlo = 1 - e * e * (3 - 2 * e);
-        return (0.42 + 0.58 * inner) * (0.26 + 0.74 * shelf) * (1 + far * 0.9) * orlo;
+        // specchio di owRelief in avTerrain.js (30.12: niente orlo; la
+        // montagna di fondale e' Mega, che sulla mensola e' zero per
+        // cancello — qui non serve)
+        const far = Math.min(1, Math.max(0, (-z - 2) / 16));
+        return (0.42 + 0.58 * inner) * (0.26 + 0.74 * shelf) * (1 + far * 0.9);
       };
       // scena -> uv della heightmap: p = xz * uSc / AV_UNIT (A|V: uv = P.xz*uSc)
       const UVK = AV.SC / AV_UNIT;
@@ -361,13 +361,14 @@ export default function ReleaseTerrain({ releases, visible = true, exiting = fal
           uDa: { value: null },
           uTD: { value: det.size },
           uT: { value: 0 },
-          // index.html:3963 — A|V scrive col*uA. Da noi il terreno e' lo
-          // SFONDO della home scura, quindi uA sta molto piu' basso del suo.
-          // 0.12 era tarato con la tinta quasi bianca di Ember; ora la
-          // pietra e' antracite (.4) e il livello va rifatto: 0.12*.95/.4.
-          // 27.11: ancora troppo cupo di suo — il quadro e' quasi tutto
-          // terreno e a 0.285 restava una lastra scura. 0.42.
-          uA: { value: 0.26 },
+          // index.html:3963 — A|V scrive col*uA. 0.42 come /terrain (30.12):
+          // con la catena NATIVA (encode in testa al grading) il vecchio
+          // 0.26 era tarato sopra l'encode sbagliato che schiariva, e il
+          // suolo usciva una lastra nera. 0.85 e non 0.42: la tonalita' scura
+          // di Omen Wapta la da' gia' la TINTA antracite (0.4 contro l'Ember
+          // ~0.9 di A|V) — scalare anche la luce faceva 0.17 e il modellato
+          // moriva. L'esposizione resta vicina alla nativa, il colore no.
+          uA: { value: 0.85 },
           uWd: { value: new THREE.Vector2(0, 0) },
         },
       ]);
@@ -380,89 +381,42 @@ export default function ReleaseTerrain({ releases, visible = true, exiting = fal
       landUni.uDh.value = det.hTex;
       landUni.uDa.value = det.aTex;
       landUni.uH0.value = ground.h0;
+      // le uniform in piu' del QUAD raymarchato (la mesh le ignora):
+      // uMh = tetto del rilievo in unita' A|V per l'early-out della marcia
+      // (campo col fondale alzato ~1.0 + sperone ~0.22 -> 1.35 copre tutto)
+      landUni.uMh = { value: 1.9 };
+      landUni.uInvProj = { value: new THREE.Matrix4() };
+      landUni.uInvView = { value: new THREE.Matrix4() };
 
+      // LA MESH ORA E' SOLO PROFONDITA' (30.12): il COLORE del suolo lo fa il
+      // quad raymarchato qui sotto — il terrain NATIVO di A|V, lo stesso di
+      // /terrain, con la silhouette scolpita per pixel. La mesh resta perche'
+      // (1) i pezzi hanno bisogno di una profondita' contro cui testare,
+      // (2) GTAO continua a vedere la stessa scena di prima. Il frammento
+      // non scrive colore: via tutta la materia, resta lo spostamento.
       const landMat = new THREE.ShaderMaterial({
         uniforms: landUni,
-        lights: true, // serve a three per riempire le uniform dell'ombra
-        fog: false, // il fog ce l'ha A|V, dentro lo shader
+        colorWrite: false,
+        fog: false,
         vertexShader: [
-          "#include <common>",
-          "#include <shadowmap_pars_vertex>",
-          "varying vec3 vWPos;",
           OW_RELIEF_GLSL,
           AV_HEIGHT_GLSL,
           /* glsl */ `
           void main(){
-            // la quota viene dalle mappe, al livello che il passo fra i
-            // vertici regge (4.65 + uHL = 5): il dettaglio piu' fine la mesh
-            // non lo terrebbe, e vive nelle normali per pixel
+            // stessa quota di prima (lod 4.65 + uHL = 5): e' il passo che il
+            // reticolo dei vertici regge, e basta per l'occlusione dei pezzi
             vec3 p = position;
             p.y = H(p.xz * (uSc / uAV), 4.65) * uAV;
-            vec3 transformedNormal = vec3(0.0, 1.0, 0.0);
-            vec4 worldPosition = modelMatrix * vec4(p, 1.0);
-            vWPos = worldPosition.xyz;
-            vec4 mvPosition = viewMatrix * worldPosition;
-            gl_Position = projectionMatrix * mvPosition;
-            #include <shadowmap_vertex>
+            gl_Position = projectionMatrix * viewMatrix * modelMatrix * vec4(p, 1.0);
           }`,
         ].join("\n"),
-        fragmentShader: [
-          "#include <common>",
-          "#include <packing>",
-          "#include <shadowmap_pars_fragment>",
-          "varying vec3 vWPos;",
-          OW_RELIEF_GLSL,
-          AV_HEIGHT_GLSL,
-          AV_LAND_GLSL,
-          /* glsl */ `
-          void main(){
-            vec3 Pav = vWPos / uAV;                 // scena -> unita' di A|V
-            // LA QUOTA VIENE DAL CAMPO, non dalla mesh. vWPos.y e'
-            // interpolata su un quad PIANO: la foschia di valle e il
-            // triplanare la usano, e una quota a gradini stampava una banda
-            // orizzontale per ogni fila di quad — le "righe" sul suolo.
-            Pav.y = H(Pav.xz * uSc, 0.0);
-            vec3 dv = vWPos - cameraPosition;
-            float dist = length(dv);
-            vec3 rd = dv / max(1e-5, dist);
-            float t = dist / uAV;
-            float shDisc = 1.0;
-            #ifdef USE_SHADOWMAP
-              #if NUM_DIR_LIGHT_SHADOWS > 0
-                // L'OMBRA VALE SOLO DOVE LA MAPPA COPRE DAVVERO.
-                // Il frustum della luce e' 52x32 attorno alla fila; il suolo
-                // e' 120x90. Fuori, la lettura cade sul texel di BORDO (la
-                // texture e' clamp) e quel texel si spalma per tutto il
-                // lontano: sono le righe lunghe e diagonali che attraversano
-                // il terreno. Qui si guarda se la coordinata e' dentro il
-                // quadro della luce e si sfuma a 1 sul bordo, cosi' non
-                // compare nemmeno il taglio.
-                vec3 owSC = vDirectionalShadowCoord[0].xyz / vDirectionalShadowCoord[0].w;
-                vec2 owEdge = min(owSC.xy, 1.0 - owSC.xy);
-                float owIn = smoothstep(0.0, 0.05, min(owEdge.x, owEdge.y))
-                           * step(owSC.z, 1.0)
-                // L'OMBRA VIVE VICINO A CHI LA FA. Col sole radente i pezzi
-                // proiettano ombre lunghissime che arrivavano fino allo
-                // sperone, e laggiu' non raccontano piu' il contatto:
-                // sono rettangoli appoggiati su una collina, e si leggono
-                // come un errore. Oltre le sei unita' si spengono.
-                           * (1.0 - smoothstep(6.0, 13.0, dist));
-                if (owIn > 0.001) {
-                  DirectionalLightShadow owS = directionalLightShadows[0];
-                  shDisc = mix(1.0, getShadow(directionalShadowMap[0], owS.shadowMapSize,
-                    owS.shadowIntensity, owS.shadowBias, owS.shadowRadius,
-                    vDirectionalShadowCoord[0]), owIn);
-                }
-              #endif
-            #endif
-            AvLand L = avLand(Pav, rd, t, shDisc);
-            gl_FragColor = vec4(L.col, 1.0);
-          }`,
-        ].join("\n"),
+        fragmentShader: `void main(){ gl_FragColor = vec4(0.0); }`,
       });
       const landMesh = new THREE.Mesh(landGeo, landMat);
-      landMesh.receiveShadow = !coarse;
+      landMesh.receiveShadow = false;
       landMesh.castShadow = false;
+      // dopo il quad del suolo: scrive solo depth, il colore resta del quad
+      landMesh.renderOrder = -9;
       scene.add(landMesh);
 
       // ---- POLVERE IN SOSPENSIONE -----------------------------------------
@@ -570,33 +524,155 @@ export default function ReleaseTerrain({ releases, visible = true, exiting = fal
         };
       })();
 
-      // ---- la banda d'orizzonte di A|V (index.html:3929) -------------------
-      // un triangolo a schermo intero dietro a tutto: il clear #020306 (mai
-      // nero puro) con sopra hz = exp(-pow((rd.y+.02)*14,2))*.06
-      const skyGeo = new THREE.BufferGeometry();
-      skyGeo.setAttribute(
+      // ============ IL SUOLO RAYMARCHATO (30.12) ============
+      // Il terrain NATIVO di A|V nella scena dei dischi: la stessa marcia di
+      // /terrain (110 passi + 6 bisezioni, index.html:3933-3939), la stessa
+      // materia (avLand), la NOSTRA maschera della mensola gia' dentro H().
+      // La silhouette dei monti e' scolpita PER PIXEL dalle heightmap erose:
+      // quello che la mesh non poteva dare, qualunque SEG. Comprende anche la
+      // banda d'orizzonte (il cielo di A|V), quindi lo skyMesh non serve piu'.
+      // Colore senza profondita': la depth dei pezzi la scrive il proxy mesh.
+      // Tonalita' NOSTRE: uTint/uAcc/uHaze sono l'antracite terroso di
+      // omen wapta (AV.TINT in avTerrain.js), non l'Ember quasi bianco.
+      const clearLin = new THREE.Color(AV.CLEAR);
+      landUni.uClear = { value: new THREE.Vector3(clearLin.r, clearLin.g, clearLin.b) };
+      const rayGeo = new THREE.BufferGeometry();
+      rayGeo.setAttribute(
         "position",
         new THREE.BufferAttribute(new Float32Array([-1, -1, 0, 3, -1, 0, -1, 3, 0]), 3),
       );
-      const clearLin = new THREE.Color(AV.CLEAR);
-      const skyMat = new THREE.ShaderMaterial({
-        uniforms: {
-          uTint: { value: new THREE.Vector3(...AV.TINT) },
-          uClear: { value: new THREE.Vector3(clearLin.r, clearLin.g, clearLin.b) },
-          // 0.12 era tarato con la tinta quasi bianca di Ember; ora la
-          // pietra e' antracite (.4) e il livello va rifatto: 0.12*.95/.4.
-          // 27.11: ancora troppo cupo di suo — il quadro e' quasi tutto
-          // terreno e a 0.285 restava una lastra scura. 0.42.
-          uA: { value: 0.26 },
-          uInvProj: { value: new THREE.Matrix4() },
-          uInvView: { value: new THREE.Matrix4() },
-        },
-        vertexShader: AV_SKY_VS,
-        fragmentShader: AV_SKY_FS,
+      const rayMat = new THREE.ShaderMaterial({
+        uniforms: landUni,
+        lights: true, // le ombre dei dischi si campionano al punto di colpo
+        fog: false,
+        defines: { OW_STEPS: coarse ? 88 : 128 },
+        vertexShader: [
+          "#include <common>",
+          "#include <shadowmap_pars_vertex>",
+          /* glsl */ `
+          uniform mat4 uInvProj, uInvView;
+          varying vec3 vDir;
+          void main(){
+            vec2 p2 = position.xy;
+            vec4 hpos = uInvProj * vec4(p2, 0., 1.);
+            vDir = (uInvView * vec4(hpos.xyz / hpos.w, 0.)).xyz;
+            // i varying dell'ombra li dichiara il chunk e VANNO scritti
+            // (valori finti: il coord vero si rifa' nel frammento al punto
+            // di colpo), o il link fallisce su driver severi
+            vec3 transformedNormal = vec3(0., 1., 0.);
+            vec4 worldPosition = vec4(0., 0., 0., 1.);
+            vec4 mvPosition = vec4(0., 0., -1., 1.);
+            #include <shadowmap_vertex>
+            gl_Position = vec4(p2, 1., 1.);
+          }`,
+        ].join("\n"),
+        fragmentShader: [
+          "#include <common>",
+          "#include <packing>",
+          "#include <shadowmap_pars_fragment>",
+          /* glsl */ `
+          #if defined(USE_SHADOWMAP) && NUM_DIR_LIGHT_SHADOWS > 0
+          // dichiarata anche qui: three la carica per nome, lo stage non conta
+          uniform mat4 directionalShadowMatrix[ NUM_DIR_LIGHT_SHADOWS ];
+          #endif
+          varying vec3 vDir;
+          uniform float uMh;
+          uniform vec3 uClear;`,
+          OW_RELIEF_GLSL,
+          AV_HEIGHT_GLSL,
+          AV_LAND_GLSL,
+          /* glsl */ `
+          // LA MARCIA (index.html:3933-3939, come /terrain): un heightfield
+          // non si marcia con la distanza di un solido — si confronta la
+          // quota del raggio con quella del terreno, passo che cresce con t,
+          // poi 6 bisezioni per riportare il colpo sulla superficie.
+          // TM 16 e non 11: col fondale che sale l'orizzonte sta piu' in la',
+          // e a 14+ unita' il fog ha gia' mangiato tutto — niente taglio.
+          #define TM 16.
+          bool marcia(vec3 ro, vec3 rd, out float tHit){
+            float t = .004;
+            float tPrev = t;
+            if (ro.y > uMh && rd.y < 0.) { t = max(t, (ro.y - uMh) / (-rd.y) - .01); tPrev = t; }
+            for (int i = 0; i < OW_STEPS; i++){
+              vec3 p = ro + rd * t;
+              if (p.y > uMh && rd.y >= 0.) break;
+              float lo = log2(max(1., t * uPx * uTS));
+              float d = p.y - H(p.xz * uSc, lo);
+              if (d < 0.){
+                float a = tPrev, b = t;
+                for (int k = 0; k < 6; k++){
+                  float m = (a + b) * .5;
+                  vec3 q = ro + rd * m;
+                  float lm = log2(max(1., m * uPx * uTS));
+                  if (q.y - H(q.xz * uSc, lm) < 0.) b = m; else a = m;
+                }
+                tHit = (a + b) * .5;
+                return true;
+              }
+              tPrev = t;
+              t += max(.0015 + t * .0022, d * .55);
+              if (t > TM) break;
+            }
+            tHit = TM;
+            return false;
+          }
+          void main(){
+            vec3 rd = normalize(vDir);
+            vec3 ro = cameraPosition / uAV;   // scena -> unita' di A|V
+            vec3 col;
+            float t;
+            if (marcia(ro, rd, t)){
+              vec3 Pav = ro + rd * t;
+              vec3 wp = Pav * uAV;
+              float shDisc = 1.0;
+              #if defined(USE_SHADOWMAP) && NUM_DIR_LIGHT_SHADOWS > 0
+                // le stesse guardie della vecchia mesh: l'ombra vale solo
+                // dove la mappa copre davvero (fuori, il texel di bordo si
+                // spalma per tutto il lontano) e vive vicino a chi la fa
+                vec4 sc4 = directionalShadowMatrix[0] * vec4(wp, 1.0);
+                vec3 owSC = sc4.xyz / sc4.w;
+                vec2 owEdge = min(owSC.xy, 1.0 - owSC.xy);
+                float dist = t * uAV;
+                float owIn = smoothstep(0.0, 0.05, min(owEdge.x, owEdge.y))
+                           * step(owSC.z, 1.0)
+                           * (1.0 - smoothstep(6.0, 13.0, dist));
+                if (owIn > 0.001) {
+                  DirectionalLightShadow owS = directionalLightShadows[0];
+                  shDisc = mix(1.0, getShadow(directionalShadowMap[0], owS.shadowMapSize,
+                    owS.shadowIntensity, owS.shadowBias, owS.shadowRadius, sc4), owIn);
+                }
+              #endif
+              AvLand L = avLand(Pav, rd, t, shDisc);
+              col = L.col;
+            } else {
+              // index.html:3914 — niente cielo, solo la banda all'orizzonte
+              // sopra il clear #020306 (mai nero puro), piu' la foschia che
+              // il terreno ha al suo estremo: cosi' il cielo si RACCORDA
+              // all'ultima terra fogata invece di staccarsene con un gradino
+              // (il fog del raggio uscito NON si applica al clear: lo
+              // schiacciava a nero pieno, il buco sopra la fila)
+              float hz = exp(-pow(max(0., rd.y + .02) * 14., 2.)) * .06;
+              float sc2 = pow(max(0., dot(rd, uL)), 5.);
+              col = uClear + uHaze * hz * .5
+                  + uHaze * (.025 + .08 * sc2) * exp(-max(0., rd.y) * 26.);
+            }
+            // LA CATENA NATIVA, FINALMENTE ANCHE QUI (30.12). I valori di
+            // A|V sono GIA' da schermo (la sua LUT finale e' l'identita'),
+            // ma il grading della scena fa l'encode lineare->sRGB per i
+            // dischi (materiali three, lineari) e NON si puo' spegnere: il
+            // suolo in questa vista e' sempre passato per un encode in piu'
+            // ed usciva slavato — mai uguale a /terrain ne' ad A|V. Qui si
+            // DE-codifica l'uscita: l'encode in coda la riporta esattamente
+            // ai valori nativi, e i dischi restano giusti.
+            col = mix(pow((col + vec3(0.055)) / 1.055, vec3(2.4)), col / 12.92,
+                      vec3(lessThanEqual(col, vec3(0.04045))));
+            gl_FragColor = vec4(col, 1.0);
+          }`,
+        ].join("\n"),
         depthTest: false,
         depthWrite: false,
       });
-      const skyMesh = new THREE.Mesh(skyGeo, skyMat);
+      const skyMesh = new THREE.Mesh(rayGeo, rayMat);
       skyMesh.frustumCulled = false;
       skyMesh.renderOrder = -10;
       scene.add(skyMesh);
@@ -1272,7 +1348,7 @@ export default function ReleaseTerrain({ releases, visible = true, exiting = fal
             landUni.uAb.value = g.B.aTex;
             landUni.uBl.value = g.e;
             landUni.uDk.value = Math.max(0.7, g.dk) * 1.35; // vedi nota su uDk
-            landUni.uA.value = 0.26 * g.exp;
+            landUni.uA.value = 0.85 * g.exp;
           }
           // 0.0016 era un centimetro al secondo: non si vedeva. Qui la
           // terra scorre di ~0.2 unita' di scena al secondo — un passo
@@ -1291,8 +1367,8 @@ export default function ReleaseTerrain({ releases, visible = true, exiting = fal
         // il piano a fuoco e' il disco centrale, in unita' di A|V
         landUni.uFoc.value = camera.position.distanceTo(browseLook) / AV_UNIT;
         // la banda d'orizzonte segue la camera
-        skyMat.uniforms.uInvProj.value.copy(camera.projectionMatrixInverse);
-        skyMat.uniforms.uInvView.value.copy(camera.matrixWorld);
+        landUni.uInvProj.value.copy(camera.projectionMatrixInverse);
+        landUni.uInvView.value.copy(camera.matrixWorld);
         // rientra ogni 512: oltre, l'hash della grana esce dalla precisione
         // del float e si organizza in righe orizzontali ferme
         gradePass.uniforms.uFr.value = Math.floor(now / 16.6) % 512;
@@ -1397,8 +1473,8 @@ export default function ReleaseTerrain({ releases, visible = true, exiting = fal
         ground.hTex.dispose();
         ground.aTex.dispose();
         noiseTex.dispose();
-        skyGeo.dispose();
-        skyMat.dispose();
+        rayGeo.dispose();
+        rayMat.dispose();
         landMat.dispose();
         renderer.dispose();
         renderer.domElement.remove();
