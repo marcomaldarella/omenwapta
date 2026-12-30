@@ -371,6 +371,15 @@ float H(vec2 p, float l){
 }
 // solo lo strato macro, mascherato: e' quello che porta la GEOMETRIA
 float Hgeo(vec2 p){ return (Mc(p + uPan) - uH0) * owRelief(p * (uAV / uSc)); }
+// il MACRO COMPLETO senza lo strato fine: per l'ombra LUNGA delle montagne
+// (iquilezles.org/articles/rmshadows) il fine e' sotto il pixel, inutile
+// pagarlo — contano le masse
+float Hmac(vec2 p){
+  vec2 q = p + uPan;
+  vec2 w = p * (uAV / uSc);
+  return (Mc(q) - uH0) * owRelief(w) + owRidgeH(w) / uAV
+       + Mega(q) * owMegaGate(w);
+}
 `;
 
 // il modello di luce: tutto quello che in A|V sta fra index.html:3968 e 3963
@@ -477,6 +486,24 @@ AvLand avLand(vec3 P, vec3 rd, float t, float shDisc){
     st += .006 + st * .35;
     if (st > .6) break;
   }
+  // L'OMBRA LUNGA (30.12, iquilezles.org/articles/rmshadows): il march qui
+  // sopra muore a .6 unita' — una parete Mega alta 1 e lontana 3 non
+  // proiettava MAI, e senza ombre radenti la montagna non legge. Qui si
+  // marcia il SOLO macro (Hmac: Mc+Mega+mesa, niente strato fine) con la
+  // penombra k*h/t di iq: 10 passi geometrici fino a 5 unita'.
+  {
+#ifndef OW_SHL_N
+#define OW_SHL_N 10
+#endif
+    float stl = .07;
+    for (int i = 0; i < OW_SHL_N; i++) {
+      vec3 sp = P + uL * stl;
+      float d = sp.y - Hmac(sp.xz * uSc);
+      sh = min(sh, clamp(9. * d / stl, 0., 1.));
+      if (sh <= 0. || stl > 5.) break;
+      stl *= 1.55 + float(10 - OW_SHL_N) * .06;
+    }
+  }
   sh = min(sh, shDisc);
 
   // index.html:3993-3995
@@ -487,6 +514,15 @@ AvLand avLand(vec3 P, vec3 rd, float t, float shDisc){
   float gls = mix(110., 10., ro2);
   float spc = pow(max(0., dot(n, hv)), gls) * (1. - ro2 * .85) * sh;
   float rim = pow(1. - max(0., dot(n, v)), 3.) * .12;
+
+  // GLI STRATI (30.12, alla Elevated): bande geologiche per QUOTA, solo
+  // sulle facce ripide (una cima piatta non mostra la stratificazione),
+  // soglie sporcate dal rumore perche' le bande non siano righe da plotter
+  {
+    float steep = smoothstep(.8, .38, n.y);
+    float band  = n2(vec2(P.y * 46. + n2(P.xz * 2.3) * 2.2, (P.x + P.z) * .9));
+    alb *= 1. + (band - .5) * .3 * steep;
+  }
 
   // index.html:3996 — l'albedo ha un PAVIMENTO: non scende mai sotto .14
   vec3 stone = uTint * (.14 + .86 * alb);
@@ -499,10 +535,17 @@ AvLand avLand(vec3 P, vec3 rd, float t, float shDisc){
   {
     float ao   = clamp(1. - cav * 7., .3, 1.);
     float nl   = max(0., dot(n, uL));
-    float difL = (nl * .8 + .2 * nl * nl) * (.12 + .88 * smoothstep(0., 1., sh));
+    // PENOMBRA COLORATA (iq, outdoorslighting): la mezza ombra non e' grigia,
+    // vira calda — pow per canale (1, 1.2, 1.5) sulla sola luce chiave
+    vec3  shC  = pow(vec3(smoothstep(0., 1., sh)), vec3(1., 1.2, 1.5));
+    vec3  difL = (nl * .8 + .2 * nl * nl) * (.12 + .88 * shC);
     float filL = (.11 + .2 * max(0., n.y)) * ao;
+    // IL RIMBALZO (iq): luce orizzontale opposta al sole, calda, con l'AO —
+    // le facce in ombra prendono la terra illuminata di fronte, mai nero piatto
+    float ind  = max(0., dot(n, normalize(vec3(-uL.x, 0., -uL.z)))) * ao;
     vec3  stL  = stone * mix(.72, 1.08, smoothstep(.45, .97, n.y)) * (.78 + .22 * ao);
-    col = stL * (vec3(1.05,1.,.93) * difL * 4.1 + vec3(.78,.9,1.15) * filL * 2.6)
+    col = stL * (vec3(1.05,1.,.93) * difL * 4.1 + vec3(.78,.9,1.15) * filL * 2.6
+               + vec3(1.12,.92,.72) * ind * .9)
         + uTint * spc * 1.8 + uTint * rim * sh;
   }
 
@@ -518,8 +561,10 @@ AvLand avLand(vec3 P, vec3 rd, float t, float shDisc){
   // della PIETRA; l'aria resta quella nativa. Le formule sotto non cambiano.
   col *= uA;
 
-  // index.html:3961 — la nebbia sta nelle valli e deriva in banchi
-  float mh = uAmp + uMac;
+  // index.html:3961 — la nebbia sta nelle valli e deriva in banchi.
+  // Nella zona Mega il soffitto sale (le valli fra le pareti grandi sono
+  // piu' profonde): e' il fog in quota di iq (articles/fog), qui a gradino
+  float mh = (uAmp + uMac) * (1. + 2.4 * owMegaGate(P.xz * uAV));
   float vm = (1. - exp(-t * .55)) * exp(-max(0., P.y) / max(.02, mh * .55)) * .6;
   float sc2 = pow(max(0., dot(rd, uL)), 5.);
   if (uDk > 0.) vm *= .5 + 1.1 * fbm(P.xz * 1.3 + vec2(uT * .011, uT * .006) + uWd);

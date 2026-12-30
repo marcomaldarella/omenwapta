@@ -545,7 +545,7 @@ export default function ReleaseTerrain({ releases, visible = true, exiting = fal
         uniforms: landUni,
         lights: true, // le ombre dei dischi si campionano al punto di colpo
         fog: false,
-        defines: { OW_STEPS: coarse ? 88 : 128 },
+        defines: { OW_STEPS: coarse ? 88 : 128, OW_SHL_N: coarse ? 6 : 10 },
         vertexShader: [
           "#include <common>",
           "#include <shadowmap_pars_vertex>",
@@ -651,10 +651,15 @@ export default function ReleaseTerrain({ releases, visible = true, exiting = fal
               // all'ultima terra fogata invece di staccarsene con un gradino
               // (il fog del raggio uscito NON si applica al clear: lo
               // schiacciava a nero pieno, il buco sopra la fila)
-              float hz = exp(-pow(max(0., rd.y + .02) * 14., 2.)) * .06;
+              // banda larga (9, non il 14 nativo) e coda lenta: in verticale
+              // il FOV apre a 55 gradi e i raggi nei valichi fra due creste
+              // salgono fino a +0.25 — con la banda stretta quel varco era
+              // un rettangolo NERO DURO fra due pareti illuminate (visto su
+              // iPhone). L'aria vera si estende qualche grado sopra l'orizzonte.
+              float hz = exp(-pow(max(0., rd.y + .02) * 9., 2.)) * .06;
               float sc2 = pow(max(0., dot(rd, uL)), 5.);
               col = uClear + uHaze * hz * .5
-                  + uHaze * (.025 + .08 * sc2) * exp(-max(0., rd.y) * 26.);
+                  + uHaze * (.03 + .08 * sc2) * exp(-max(0., rd.y) * 5.);
             }
             // LA CATENA NATIVA, FINALMENTE ANCHE QUI (30.12). I valori di
             // A|V sono GIA' da schermo (la sua LUT finale e' l'identita'),
