@@ -234,13 +234,19 @@ export function createPaint(gl, options) {
     gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, gl.LINEAR);
     gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE);
     gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE);
-    if (half) gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA16F, w, h, 0, gl.RGBA, gl.HALF_FLOAT, null);
-    else gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA8, w, h, 0, gl.RGBA, gl.UNSIGNED_BYTE, null);
+    // storage FISSO (A|V M72): la GPU prepara un buffer immutabile in circa
+    // meta' del tempo di un texImage2D vuoto, e WebGL lo azzera comunque
+    gl.texStorage2D(gl.TEXTURE_2D, 1, half ? gl.RGBA16F : gl.RGBA8, w, h);
     return t;
   };
 
   function makeTargets(w, h) {
-    dispose_targets();
+    // A|V M72: un resize non butta la tela. Il contenuto vive in pair[0]
+    // (wet su ATT0, dry su ATT1) e si TRAVASA nei buffer nuovi col blit,
+    // un attachment alla volta; cosi' niente pre-roll da 90 passi e la
+    // pittura sopravvive a rotazioni e barre di iOS invece di ripartire
+    // da tela nera.
+    const old = pair, ow = size.width, oh = size.height;
     pair = [0, 1].map(() => {
       const wet = mkTex(w, h), dry = mkTex(w, h);
       const fb = gl.createFramebuffer();
@@ -250,9 +256,27 @@ export function createPaint(gl, options) {
       gl.drawBuffers([gl.COLOR_ATTACHMENT0, gl.COLOR_ATTACHMENT1]);
       return { wet, dry, fb };
     });
+    if (old) {
+      gl.bindFramebuffer(gl.READ_FRAMEBUFFER, old[0].fb);
+      gl.bindFramebuffer(gl.DRAW_FRAMEBUFFER, pair[0].fb);
+      gl.readBuffer(gl.COLOR_ATTACHMENT0);
+      gl.drawBuffers([gl.COLOR_ATTACHMENT0, gl.NONE]);
+      gl.blitFramebuffer(0, 0, ow, oh, 0, 0, w, h, gl.COLOR_BUFFER_BIT, gl.LINEAR);
+      gl.readBuffer(gl.COLOR_ATTACHMENT1);
+      gl.drawBuffers([gl.NONE, gl.COLOR_ATTACHMENT1]);
+      gl.blitFramebuffer(0, 0, ow, oh, 0, 0, w, h, gl.COLOR_BUFFER_BIT, gl.LINEAR);
+      gl.drawBuffers([gl.COLOR_ATTACHMENT0, gl.COLOR_ATTACHMENT1]);
+      gl.bindFramebuffer(gl.READ_FRAMEBUFFER, null);
+      for (const p of old) {
+        gl.deleteTexture(p.wet);
+        gl.deleteTexture(p.dry);
+        gl.deleteFramebuffer(p.fb);
+      }
+    }
     gl.bindFramebuffer(gl.FRAMEBUFFER, null);
     size = { width: w, height: h };
-    warm = false;
+    // warm resta: la tela travasata E' gia' a regime
+    if (!old) warm = false;
   }
 
   function dispose_targets() {

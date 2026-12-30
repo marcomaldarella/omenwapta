@@ -1210,44 +1210,73 @@ function mount(canvas, config) {
   };
 
   function createTarget(width, height, format, wrap = gl.CLAMP_TO_EDGE) {
-    const [internalFormat, layout, type, filter] = formats[format];
+    const [internalFormat, , , filter] = formats[format];
     const texture = gl.createTexture();
     gl.bindTexture(gl.TEXTURE_2D, texture);
     gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, filter);
     gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, filter);
     gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_S, wrap);
     gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_T, wrap);
-    gl.texImage2D(gl.TEXTURE_2D, 0, internalFormat, width, height, 0, layout, type, null);
+    // storage FISSO (A|V M72): immutabile, la GPU lo prepara in circa meta'
+    // del tempo di un texImage2D vuoto, e WebGL lo azzera comunque
+    gl.texStorage2D(gl.TEXTURE_2D, 1, internalFormat, width, height);
     const framebuffer = gl.createFramebuffer();
     gl.bindFramebuffer(gl.FRAMEBUFFER, framebuffer);
     gl.framebufferTexture2D(gl.FRAMEBUFFER, gl.COLOR_ATTACHMENT0, gl.TEXTURE_2D, texture, 0);
     const complete = gl.checkFramebufferStatus(gl.FRAMEBUFFER) === gl.FRAMEBUFFER_COMPLETE;
     gl.clearColor(0, 0, 0, 1);
     gl.clear(gl.COLOR_BUFFER_BIT);
-    return { texture, framebuffer, complete };
+    return { texture, framebuffer, complete, width, height };
+  }
+
+  // A|V M72: un resize non butta lo stato. Il contenuto del target vecchio
+  // si TRAVASA in quello nuovo (stirato, filtro lineare): il fluido, il film
+  // liquido e il feedback del lighting sopravvivono invece di ripartire dal
+  // nero. Il blit fra float e' permesso; LINEAR e' vietato solo sugli interi.
+  function blitTarget(src, dst) {
+    if (!src || !dst || !src.complete || !dst.complete) return;
+    gl.bindFramebuffer(gl.READ_FRAMEBUFFER, src.framebuffer);
+    gl.bindFramebuffer(gl.DRAW_FRAMEBUFFER, dst.framebuffer);
+    gl.blitFramebuffer(
+      0, 0, src.width, src.height,
+      0, 0, dst.width, dst.height,
+      gl.COLOR_BUFFER_BIT, gl.LINEAR,
+    );
+    gl.bindFramebuffer(gl.FRAMEBUFFER, null);
+  }
+
+  function deleteTargets(list) {
+    for (const { texture, framebuffer } of list.filter(Boolean)) {
+      gl.deleteTexture(texture);
+      gl.deleteFramebuffer(framebuffer);
+    }
   }
 
   function createTargets(width, height, format = halfFloatTargets ? "rgba16f" : "rgba8") {
-    for (const { texture, framebuffer } of [...targets, heightTarget].filter(Boolean)) {
-      gl.deleteTexture(texture);
-      gl.deleteFramebuffer(framebuffer);
-    }
+    const oldTargets = targets, oldHeightTarget = heightTarget;
     heightTarget = heightProgram ? createTarget(width, height, "r32f") : null;
     targets = [createTarget(width, height, format), createTarget(width, height, format)];
     if (format !== "rgba8" && !targets.every((target) => target.complete)) {
-      createTargets(width, height, "rgba8");
+      deleteTargets([...targets, heightTarget]);
+      // i vecchi sono ancora vivi: il tentativo rgba8 li travasa lui
+      targets = oldTargets;
+      heightTarget = oldHeightTarget;
+      return createTargets(width, height, "rgba8");
     }
+    // lo stato del ping-pong vive in [0] (l'ultimo letto)
+    if (oldTargets.length) blitTarget(oldTargets[0], targets[0]);
+    if (oldHeightTarget) blitTarget(oldHeightTarget, heightTarget);
+    deleteTargets([...oldTargets, oldHeightTarget]);
   }
 
   function createFluidTargets(width, height) {
-    for (const { texture, framebuffer } of fluidTargets) {
-      gl.deleteTexture(texture);
-      gl.deleteFramebuffer(framebuffer);
-    }
+    const old = fluidTargets;
     fluidTargets = [
       createTarget(width, height, "rgba16f", gl.REPEAT),
       createTarget(width, height, "rgba16f", gl.REPEAT),
     ];
+    if (old.length) blitTarget(old[0], fluidTargets[0]);
+    deleteTargets(old);
     gl.useProgram(fluidProgram);
     gl.uniform2f(fluidUniforms.uResolution, width, height);
   }
@@ -1256,11 +1285,12 @@ function mount(canvas, config) {
   // in celle, e se la griglia cambiasse col viewport cambierebbero sia la
   // larghezza del fronte sia il limite di stabilita' della diffusione
   function createLiquidTargets(width, height) {
-    for (const { texture, framebuffer } of liquidTargets) {
-      gl.deleteTexture(texture);
-      gl.deleteFramebuffer(framebuffer);
-    }
+    const old = liquidTargets;
     liquidTargets = [createTarget(width, height, "r16f"), createTarget(width, height, "r16f")];
+    // il film e' STATO vero: travasato (stirato) invece di ripartire da vuoto,
+    // cosi' una rotazione del telefono non svuota il marchio liquido
+    if (old.length) blitTarget(old[0], liquidTargets[0]);
+    deleteTargets(old);
     gl.useProgram(liquidProgram);
     gl.uniform2f(liquidUniforms.uResolution, width, height);
     const side =
@@ -1558,7 +1588,9 @@ function mount(canvas, config) {
     lastNow = now;
     const wasDirty = sizeDirty;
     resize();
-    // un resize butta via i render target: il campo fermo va ricostruito
+    // il resize ora TRAVASA i render target (blitTarget), ma il campo fermo
+    // di reduced-motion va comunque ricostruito: il travaso stira, e con un
+    // cambio di aspect il fermo-immagine resterebbe deformato per sempre
     if (wasDirty) {
       stillFrames = 0;
       warmed = false;

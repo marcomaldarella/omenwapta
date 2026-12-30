@@ -278,9 +278,15 @@ export default function MarkSolid({
         [0.5, 0.333], [0.25, 0.667], [0.75, 0.111], [0.125, 0.444],
         [0.625, 0.778], [0.375, 0.222], [0.875, 0.556], [0.0625, 0.889],
       ];
+      // LINEAR e non piu' NEAREST (porting A|V M72): il blend resta esatto —
+      // finestre uguali, texel allineati centro su centro — e la copia a
+      // schermo puo' INGRANDIRE morbida. Serve perche' i target ora stanno
+      // alla taglia MASSIMA del tier e l'adattamento di qualita' muove solo
+      // la FINESTRA di disegno (rt.viewport): cambiare scala non rialloca
+      // piu' tre buffer da ~30MB proprio quando la GPU sta gia' annaspando.
       const rtOpts = {
-        minFilter: THREE.NearestFilter,
-        magFilter: THREE.NearestFilter,
+        minFilter: THREE.LinearFilter,
+        magFilter: THREE.LinearFilter,
         format: THREE.RGBAFormat,
         depthBuffer: false,
         stencilBuffer: false,
@@ -288,14 +294,23 @@ export default function MarkSolid({
       let rtCur = new THREE.WebGLRenderTarget(1, 1, rtOpts);
       let rtAcc = new THREE.WebGLRenderTarget(1, 1, rtOpts);
       let rtOld = new THREE.WebGLRenderTarget(1, 1, rtOpts);
+      // la taglia allocata (massimo del tier) e quella della finestra viva
+      const alloc = { w: 1, h: 1 };
+      const win = { w: 1, h: 1 };
 
       // mescola il fotogramma appena calcolato con lo storico. I colori sono
       // PREMOLTIPLICATI, quindi la miscela lineare e' corretta cosi' com'e'.
+      // uWin: la frazione di texture occupata dalla finestra viva; le uv dei
+      // pass si rimappano li' dentro. Il min() tiene l'ultimo campione mezzo
+      // texel DENTRO la finestra: col filtro lineare, a uv=uWin esatto si
+      // interpolerebbe col texel fuori (stantio o vuoto) — riga scura al bordo.
       const blendMat = new THREE.ShaderMaterial({
         uniforms: {
           uCurrent: { value: null },
           uHistory: { value: null },
           uBlend: { value: 1 },
+          uWin: { value: new THREE.Vector2(1, 1) },
+          uTexel: { value: new THREE.Vector2(1, 1) },
         },
         vertexShader: "varying vec2 vUv; void main(){ vUv = uv; gl_Position = vec4(position.xy, 0.0, 1.0); }",
         fragmentShader: `
@@ -303,20 +318,27 @@ export default function MarkSolid({
           uniform sampler2D uCurrent;
           uniform sampler2D uHistory;
           uniform float uBlend;
+          uniform vec2 uWin;
+          uniform vec2 uTexel;
           void main(){
-            vec4 c = texture2D(uCurrent, vUv);
-            vec4 h = texture2D(uHistory, vUv);
+            vec2 uv = min(vUv * uWin, uWin - 0.5 * uTexel);
+            vec4 c = texture2D(uCurrent, uv);
+            vec4 h = texture2D(uHistory, uv);
             gl_FragColor = mix(h, c, uBlend);
           }`,
         depthTest: false,
         depthWrite: false,
       });
       const copyMat = new THREE.ShaderMaterial({
-        uniforms: { uTex: { value: null } },
+        uniforms: {
+          uTex: { value: null },
+          uWin: { value: new THREE.Vector2(1, 1) },
+          uTexel: { value: new THREE.Vector2(1, 1) },
+        },
         vertexShader: "varying vec2 vUv; void main(){ vUv = uv; gl_Position = vec4(position.xy, 0.0, 1.0); }",
         fragmentShader: `
-          varying vec2 vUv; uniform sampler2D uTex;
-          void main(){ gl_FragColor = texture2D(uTex, vUv); }`,
+          varying vec2 vUv; uniform sampler2D uTex; uniform vec2 uWin; uniform vec2 uTexel;
+          void main(){ gl_FragColor = texture2D(uTex, min(vUv * uWin, uWin - 0.5 * uTexel)); }`,
         transparent: true,
         depthTest: false,
         depthWrite: false,
@@ -446,22 +468,43 @@ export default function MarkSolid({
       const rawLamp =
         typeof location !== "undefined" &&
         new URLSearchParams(location.search).has("lampraw");
+      let hostW = 1, hostH = 1;
+      // la finestra viva dentro i target: e' QUESTA a muoversi quando
+      // l'adattamento cambia scala — niente realloc, solo viewport e uv
+      // rimappate (porting A|V M72)
+      function applyWindow() {
+        dpr = Math.min(window.devicePixelRatio || 1, QUALITY.dprCap) * scale;
+        const bw = Math.max(1, Math.min(alloc.w, Math.round(hostW * dpr)));
+        const bh = Math.max(1, Math.min(alloc.h, Math.round(hostH * dpr)));
+        win.w = bw; win.h = bh;
+        uniforms.uRes.value.set(bw, bh);
+        for (const rt of [rtCur, rtAcc, rtOld]) rt.viewport.set(0, 0, bw, bh);
+        const wx = bw / alloc.w, wy = bh / alloc.h;
+        blendMat.uniforms.uWin.value.set(wx, wy);
+        copyMat.uniforms.uWin.value.set(wx, wy);
+        blendMat.uniforms.uTexel.value.set(1 / alloc.w, 1 / alloc.h);
+        copyMat.uniforms.uTexel.value.set(1 / alloc.w, 1 / alloc.h);
+        accFrames = 0;   // storico non piu' valido: si riparte
+      }
       function resize() {
         const r = host.getBoundingClientRect();
         center.x = (r.left + r.width * 0.5) / Math.max(window.innerWidth, 1);
         center.y = (r.top + r.height * 0.5) / Math.max(window.innerHeight, 1);
-        const w = Math.max(1, Math.round(r.width));
-        const h = Math.max(1, Math.round(r.height));
-        dpr = Math.min(window.devicePixelRatio || 1, QUALITY.dprCap) * scale;
-        renderer.setPixelRatio(dpr);
-        renderer.setSize(w, h, false);
-        const bw = Math.max(1, Math.round(w * dpr));
-        const bh = Math.max(1, Math.round(h * dpr));
-        uniforms.uRes.value.set(bw, bh);
-        rtCur.setSize(bw, bh);
-        rtAcc.setSize(bw, bh);
-        rtOld.setSize(bw, bh);
-        accFrames = 0;   // storico non piu' valido: si riparte
+        hostW = Math.max(1, Math.round(r.width));
+        hostH = Math.max(1, Math.round(r.height));
+        // canvas e target alla taglia MASSIMA del tier: l'allocazione accade
+        // qui (layout o dpr nuovi) e mai quando l'adattamento muove la scala.
+        // La copia a schermo ingrandisce la finestra a tutto il canvas, quindi
+        // la nitidezza in uscita non dipende piu' dalla scala del momento.
+        const maxDpr = Math.min(window.devicePixelRatio || 1, QUALITY.dprCap) * QUALITY.scale;
+        renderer.setPixelRatio(maxDpr);
+        renderer.setSize(hostW, hostH, false);
+        alloc.w = Math.max(1, Math.round(hostW * maxDpr));
+        alloc.h = Math.max(1, Math.round(hostH * maxDpr));
+        rtCur.setSize(alloc.w, alloc.h);
+        rtAcc.setSize(alloc.w, alloc.h);
+        rtOld.setSize(alloc.w, alloc.h);
+        applyWindow();
       }
       const ro = new ResizeObserver(resize);
       ro.observe(host);
@@ -662,13 +705,13 @@ export default function MarkSolid({
         if (cool > 0) cool--;
         else if (emaMs > 26 && scale > 0.6) {
           scale = Math.max(0.6, scale - 0.1);
-          resize();
+          applyWindow(); // solo la finestra: mai riallocare mentre si annaspa
           cool = 45;
         } else if (emaMs < 17.2 && scale < QUALITY.scale) {
           // 17.2 e non 12: sotto vsync a 60Hz un frame "a posto" dura
           // ~16.7ms — con la soglia a 12 la scala non risaliva MAI
           scale = Math.min(QUALITY.scale, scale + 0.08);
-          resize();
+          applyWindow();
           cool = 90;
         }
 
