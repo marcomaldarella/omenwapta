@@ -515,15 +515,6 @@ AvLand avLand(vec3 P, vec3 rd, float t, float shDisc){
   float spc = pow(max(0., dot(n, hv)), gls) * (1. - ro2 * .85) * sh;
   float rim = pow(1. - max(0., dot(n, v)), 3.) * .12;
 
-  // GLI STRATI (30.12, alla Elevated): bande geologiche per QUOTA, solo
-  // sulle facce ripide (una cima piatta non mostra la stratificazione),
-  // soglie sporcate dal rumore perche' le bande non siano righe da plotter
-  {
-    float steep = smoothstep(.8, .38, n.y);
-    float band  = n2(vec2(P.y * 46. + n2(P.xz * 2.3) * 2.2, (P.x + P.z) * .9));
-    alb *= 1. + (band - .5) * .3 * steep;
-  }
-
   // index.html:3996 — l'albedo ha un PAVIMENTO: non scende mai sotto .14
   vec3 stone = uTint * (.14 + .86 * alb);
   vec3 col = stone * (vec3(1.06,1.,.94) * dif * 4.3 + vec3(.9,.96,1.08) * fil * 2.5)
@@ -547,6 +538,39 @@ AvLand avLand(vec3 P, vec3 rd, float t, float shDisc){
     col = stL * (vec3(1.05,1.,.93) * difL * 4.1 + vec3(.78,.9,1.15) * filL * 2.6
                + vec3(1.12,.92,.72) * ind * .9)
         + uTint * spc * 1.8 + uTint * rim * sh;
+  }
+
+  // AEVIAN M91 "Colour" (index M91 4494-4495, formule verbatim): la palette
+  // stesa sul terreno per QUOTA + PENDENZA + BED — il bed e' la
+  // stratificazione ufficiale (sin sulla quota, warp dal noise), solo sulle
+  // facce ripide. Normalizzata in LUMINANZA (c/dot(c,W3)): la palette muove
+  // il timbro, mai l'esposizione. Fermate nostre, famiglia antracite:
+  // valli terra scura calda, medio neutro, cime ossee fredde.
+  {
+    float mhc = (uAmp + uMac) * (1. + 2.4 * owMegaGate(P.xz * uAV));
+    float hn  = clamp(P.y / max(.02, mhc), 0., 1.);
+    float wr  = fbm(uv * 2.1 + 5.) - .5;
+    float zt  = clamp(hn * 1.1 + wr * .55 + (n.y - .8) * .5 + .05, 0., 1.);
+    float stp = 1. - smoothstep(.5, .93, n.y);
+    float bed = .5 + .5 * sin(P.y / max(.02, uAmp + uMac) * 58. + wr * 7.);
+    vec3 pA = vec3(.36, .345, .315);
+    vec3 pB = vec3(.40, .39, .375);
+    vec3 pC = vec3(.425, .43, .44);
+    vec3 c = zt < .5 ? mix(pA, pB, smoothstep(0., 1., zt * 2.))
+                     : mix(pB, pC, smoothstep(0., 1., zt * 2. - 1.));
+    c = mix(c, mix(pA, pB, bed), stp * .65);
+    c /= max(.05, dot(c, vec3(.3333)));
+    float cm = max(c.r, max(c.g, c.b));
+    c = mix(c, c * min(1., 2.1 / cm), .8);
+    col *= mix(vec3(1.), c, .55);
+  }
+
+  // AEVIAN M85 "Raking light" (dlt, index M91 4502, verbatim): la risposta
+  // della chiave compressa — k/(k+.35) e' una spalla che tiene le mezze luci
+  // e fa cadere presto l'ombra: e' la luce radente che scolpisce la parete.
+  {
+    float k = max(0., dot(n, uL)) * sh;
+    col *= mix(1., .42 + 1.25 * k / (k + .35), .5);
   }
 
   // index.html:3958 — il pigmento vive SOLO nelle crepe
